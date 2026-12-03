@@ -6,24 +6,39 @@ baseline requests and report unexpected server errors for developer review.
 """
 import logging
 import re
-from typing import List
+from typing import List, Optional
 
 from ..models.finding import Finding, Severity, VulnerabilityType
 
 logger = logging.getLogger(__name__)
 
+_FLASK_PARAM_RE = re.compile(r"<(?:\w+:)?(\w+)>")
+_BRACKET_PARAM_RE = re.compile(r"\{(\w+)\}")
+_CANARY = "pysecure-canary-9f31"
+_CANARY_BYTES = b"pysecure-canary-9f31"
+
 
 def _safe_path(path: str) -> str:
     """Replace route placeholders with benign values without adding query input."""
-    path = re.sub(r"<(?:\w+:)?(\w+)>", "0", path)
-    return re.sub(r"\{(\w+)\}", "0", path)
+    if "<" in path:
+        path = _FLASK_PARAM_RE.sub("0", path)
+    if "{" in path:
+        path = _BRACKET_PARAM_RE.sub("0", path)
+    return path
 
 
-def _response_body(response) -> str:
+def _raw_response_content(response):
     content = getattr(response, "data", None)
     if content is None:
         content = getattr(response, "content", b"")
-    if isinstance(content, bytes):
+    return content
+
+
+def _response_body(response, max_bytes: int = 0) -> str:
+    content = _raw_response_content(response)
+    if isinstance(content, (bytes, bytearray)):
+        if max_bytes > 0 and len(content) > max_bytes:
+            content = content[:max_bytes]
         return content.decode("utf-8", errors="replace")
     return str(content)
 
@@ -52,50 +67,42 @@ def _baseline_error(path: str, status_code: int, body: str) -> Finding:
     )
 
 
-def _run_baseline(client, path: str) -> List[Finding]:
+def _run_baseline(client, path: str, safe_path: Optional[str] = None) -> List[Finding]:
+    target = safe_path if safe_path is not None else _safe_path(path)
     try:
-        response = client.get(_safe_path(path))
+        response = client.get(target)
     except Exception:
         logger.debug("Baseline request failed for %s", path, exc_info=True)
         return []
     if response.status_code >= 500:
-        return [_baseline_error(path, response.status_code, _response_body(response))]
+        # _baseline_error only displays body[:240]; decode at most 960 UTF-8 bytes
+        return [_baseline_error(path, response.status_code, _response_body(response, max_bytes=960))]
     return []
 
 
-def run_dast_tests(app, routes, active: bool = False) -> List[Finding]:
-    """Run non-invasive baseline checks against a Flask application.
-
-    No query-string, form, JSON, template, SQL, or serialized attack data is
-    sent. Source-level analyzers are responsible for identifying vulnerabilities.
-    """
-    client = app.test_client()
-    findings: List[Finding] = []
-    for route in routes:
-        findings.extend(_run_baseline(client, route.path))
-        if active and "GET" in route.methods:
-            findings.extend(_run_canary(client, route.path))
-    return findings
-
-
-def _run_canary(client, path: str) -> List[Finding]:
+def _run_canary(client, path: str, safe_path: Optional[str] = None) -> List[Finding]:
     """Send a harmless unique marker to detect reflected response content."""
-    marker = "pysecure-canary-9f31"
+    target = safe_path if safe_path is not None else _safe_path(path)
     try:
-        response = client.get(_safe_path(path) + "?q=" + marker)
+        response = client.get(f"{target}?q={_CANARY}")
     except Exception:
         logger.debug("Canary request failed for %s", path, exc_info=True)
         return []
-    body = _response_body(response)
-    if marker not in body:
+
+    raw = _raw_response_content(response)
+    if isinstance(raw, (bytes, bytearray)):
+        if _CANARY_BYTES not in raw:
+            return []
+    elif _CANARY not in str(raw):
         return []
+
     return [Finding(
         vuln_type=VulnerabilityType.XSS,
         severity=Severity.MEDIUM,
         endpoint=path,
         file="HTTP response",
         line=0,
-        code_snippet=f"GET {path}?q={marker} reflected in response",
+        code_snippet=f"GET {path}?q={_CANARY} reflected in response",
         explanation="A harmless canary value was reflected in the response. Review output encoding and content type.",
         fix_recommendation="Contextually escape untrusted output and return the correct content type.",
         source="DAST",
@@ -105,24 +112,51 @@ def _run_canary(client, path: str) -> List[Finding]:
     )]
 
 
+def _run_client_checks(client, routes, active: bool) -> List[Finding]:
+    findings: List[Finding] = []
+    for route in routes:
+        methods = route.methods
+        # Skip routes explicitly restricted to non-GET methods (e.g. POST-only)
+        # since GET baseline probes only elicit router 405 responses.
+        if methods and "GET" not in methods:
+            continue
+        path = route.path
+        safe_path = _safe_path(path)
+        findings.extend(_run_baseline(client, path, safe_path=safe_path))
+        if active and "GET" in methods:
+            findings.extend(_run_canary(client, path, safe_path=safe_path))
+    return findings
+
+
+def run_dast_tests(app, routes, active: bool = False) -> List[Finding]:
+    """Run non-invasive baseline checks against a Flask application.
+
+    No query-string, form, JSON, template, SQL, or serialized attack data is
+    sent. Source-level analyzers are responsible for identifying vulnerabilities.
+    """
+    if not routes:
+        return []
+    client = app.test_client()
+    return _run_client_checks(client, routes, active)
+
+
 def run_django_dast_tests(routes, active: bool = False) -> List[Finding]:
     """Run non-invasive baseline checks against the configured Django app."""
+    if not routes:
+        return []
     try:
         from django.test import Client as DjangoClient
     except ImportError:
         return []
 
     client = DjangoClient()
-    findings: List[Finding] = []
-    for route in routes:
-        findings.extend(_run_baseline(client, route.path))
-        if active and "GET" in route.methods:
-            findings.extend(_run_canary(client, route.path))
-    return findings
+    return _run_client_checks(client, routes, active)
 
 
 def run_fastapi_dast_tests(app, routes, active: bool = False) -> List[Finding]:
     """Run non-invasive baseline checks against a FastAPI application."""
+    if not routes:
+        return []
     try:
         from fastapi.testclient import TestClient
     except ImportError:
@@ -134,9 +168,8 @@ def run_fastapi_dast_tests(app, routes, active: bool = False) -> List[Finding]:
         logger.debug("FastAPI test client setup failed", exc_info=True)
         return []
 
-    findings: List[Finding] = []
-    for route in routes:
-        findings.extend(_run_baseline(client, route.path))
-        if active and "GET" in route.methods:
-            findings.extend(_run_canary(client, route.path))
-    return findings
+    try:
+        return _run_client_checks(client, routes, active)
+    finally:
+        if hasattr(client, "close"):
+            client.close()

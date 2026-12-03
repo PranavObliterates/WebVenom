@@ -1,4 +1,6 @@
 """Rate-limited, private-network-only web crawler and passive DAST scanner."""
+from __future__ import annotations
+
 import ipaddress
 import json
 import logging
@@ -7,10 +9,8 @@ import socket
 import time
 from collections import deque
 from html.parser import HTMLParser
-from typing import Dict, List, Optional, Set, Tuple
+from typing import TYPE_CHECKING, Dict, List, Optional, Set, Tuple
 from urllib.parse import urljoin, urlparse, urlunparse
-
-import requests
 
 from ..models.finding import Finding, Severity, VulnerabilityType
 from ..models.scan_result import ScanResult
@@ -20,10 +20,32 @@ from .response_analyzer import (
     check_security_headers,
 )
 
+if TYPE_CHECKING:
+    import requests
+
 MAX_BODY_BYTES = 1_000_000
 MAX_REDIRECTS = 4
 CANARY = "pysecure-canary-9f31"
+_CANARY_BYTES = b"pysecure-canary-9f31"
+_CHUNK_SIZE = 32_768
+_FORM_FIELD_TAGS = frozenset(("input", "textarea", "select"))
+_SKIP_SCHEMES = ("mailto:", "javascript:", "data:", "tel:")
 logger = logging.getLogger(__name__)
+
+
+def _get_requests():
+    """Lazily import requests so non-remote CLI/SAST runs pay zero import cost."""
+    req = globals().get("requests")
+    if req is None:
+        import requests as req
+        globals()["requests"] = req
+    return req
+
+
+def __getattr__(name: str):
+    if name == "requests":
+        return _get_requests()
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 class ScopeError(ValueError):
@@ -37,23 +59,36 @@ class _PageParser(HTMLParser):
         self.forms: List[Dict[str, object]] = []
         self._form: Optional[Dict[str, object]] = None
 
+    def reset_page(self) -> None:
+        self.reset()
+        self.links.clear()
+        self.forms.clear()
+        self._form = None
+
     def handle_starttag(self, tag: str, attrs: list) -> None:
-        attributes = dict(attrs)
-        if tag.lower() == "a" and attributes.get("href"):
-            self.links.append(attributes["href"])
-        elif tag.lower() == "form":
+        # HTMLParser already lowercases tag names; filter tags before building dicts
+        if tag == "a":
+            for key, value in attrs:
+                if key == "href":
+                    if value:
+                        self.links.append(value)
+                    break
+        elif tag == "form":
+            attributes = dict(attrs)
             self._form = {
                 "action": attributes.get("action", ""),
                 "method": attributes.get("method", "get").lower(),
                 "fields": [],
             }
-        elif tag.lower() in ("input", "textarea", "select") and self._form is not None:
-            name = attributes.get("name")
-            if name:
-                self._form["fields"].append(name)
+        elif self._form is not None and tag in _FORM_FIELD_TAGS:
+            for key, value in attrs:
+                if key == "name":
+                    if value:
+                        self._form["fields"].append(value)
+                    break
 
     def handle_endtag(self, tag: str) -> None:
-        if tag.lower() == "form" and self._form is not None:
+        if tag == "form" and self._form is not None:
             self.forms.append(self._form)
             self._form = None
 
@@ -64,15 +99,14 @@ class _HiddenInputParser(HTMLParser):
         self.values: Dict[str, str] = {}
 
     def handle_starttag(self, tag: str, attrs: list) -> None:
-        if tag.lower() != "input":
+        if tag != "input":
             return
         attributes = dict(attrs)
         if attributes.get("type", "").lower() == "hidden" and attributes.get("name"):
             self.values[attributes["name"]] = attributes.get("value", "")
 
 
-def _validate_private_url(url: str) -> Tuple[str, str, int]:
-    parsed = urlparse(url)
+def _validate_parsed_private_url(parsed) -> Tuple[str, str, int]:
     if parsed.scheme not in ("http", "https") or not parsed.hostname:
         raise ScopeError("Only absolute HTTP(S) URLs are accepted.")
     if parsed.username or parsed.password:
@@ -102,18 +136,41 @@ def _validate_private_url(url: str) -> Tuple[str, str, int]:
     return parsed.scheme, host, port
 
 
+def _validate_private_url(url: str) -> Tuple[str, str, int]:
+    return _validate_parsed_private_url(urlparse(url))
+
+
 def _origin(url: str) -> Tuple[str, str, int]:
     return _validate_private_url(url)
 
 
-def _safe_join(base: str, candidate: str) -> Optional[str]:
+def _safe_join(
+    base: str,
+    candidate: str,
+    base_origin: Optional[Tuple[str, str, int]] = None,
+) -> Optional[str]:
+    stripped = candidate.lstrip()
+    if stripped and not stripped.startswith("#") and stripped[:11].lower().startswith(_SKIP_SCHEMES):
+        return None
     joined = urljoin(base, candidate)
+    parsed = urlparse(joined)
+    if parsed.scheme not in ("http", "https") or not parsed.hostname:
+        return None
+    if parsed.username or parsed.password:
+        return None
+
+    host = parsed.hostname.rstrip(".").lower()
+    port = parsed.port or (443 if parsed.scheme == "https" else 80)
     try:
-        if _origin(joined) != _origin(base):
-            return None
+        origin_base = base_origin if base_origin is not None else _origin(base)
     except ScopeError:
         return None
-    parsed = urlparse(joined)
+
+    # Compare against the pre-validated origin directly to avoid repeating
+    # socket.getaddrinfo("localhost", ...) on every discovered link; _request_limited
+    # still re-validates private scope immediately before each HTTP request.
+    if (parsed.scheme, host, port) != origin_base:
+        return None
     return urlunparse((parsed.scheme, parsed.netloc, parsed.path or "/", parsed.params, parsed.query, ""))
 
 
@@ -136,8 +193,36 @@ def _resolve_env(value):
     return value
 
 
+def _read_bounded_bytes(response, limit: int = MAX_BODY_BYTES) -> Optional[bytes]:
+    """Stream response body up to limit bytes, rejecting oversized payloads early."""
+    raw_len = response.headers.get("Content-Length")
+    if raw_len and not response.headers.get("Content-Encoding"):
+        try:
+            if int(raw_len) > limit:
+                response.close()
+                return None
+        except ValueError:
+            pass
+
+    chunks: List[bytes] = []
+    size = 0
+    for chunk in response.iter_content(_CHUNK_SIZE):
+        size += len(chunk)
+        if size > limit:
+            response.close()
+            return None
+        chunks.append(chunk)
+    if not chunks:
+        return b""
+    return chunks[0] if len(chunks) == 1 else b"".join(chunks)
+
+
 def _auth_session(
-    base_url: str, config: dict, timeout: float, delay: float
+    base_url: str,
+    config: dict,
+    timeout: float,
+    delay: float,
+    base_origin: Optional[Tuple[str, str, int]] = None,
 ) -> Optional[requests.Session]:
     login = config.get("login")
     if not login:
@@ -147,70 +232,72 @@ def _auth_session(
     method = str(login.get("method", "POST")).upper()
     if method not in ("POST", "PUT"):
         raise ValueError("Authentication login method must be POST or PUT.")
-    login_url = _safe_join(base_url, str(login.get("path", "")))
+    login_url = _safe_join(base_url, str(login.get("path", "")), base_origin=base_origin)
     if not login_url:
         raise ValueError("Authentication path must remain within the target origin.")
-    session = requests.Session()
+    req = _get_requests()
+    session = req.Session()
     session.trust_env = False
     fields = login.get("form", {})
     if not isinstance(fields, dict):
+        session.close()
         raise ValueError("Authentication 'form' must be an object.")
-    values = {key: _resolve_env(value) for key, value in fields.items()}
-    last_request = [0.0]
+    try:
+        values = {key: _resolve_env(value) for key, value in fields.items()}
+        last_request = [0.0]
 
-    def wait_for_slot() -> None:
-        remaining = delay - (time.monotonic() - last_request[0])
-        if remaining > 0:
-            time.sleep(remaining)
-        last_request[0] = time.monotonic()
+        def wait_for_slot() -> None:
+            remaining = delay - (time.monotonic() - last_request[0])
+            if remaining > 0:
+                time.sleep(remaining)
+            last_request[0] = time.monotonic()
 
-    csrf = login.get("csrf")
-    if csrf:
-        if not isinstance(csrf, dict) or not csrf.get("path") or not csrf.get("field"):
-            raise ValueError("Authentication csrf requires path and field values.")
-        csrf_url = _safe_join(base_url, str(csrf["path"]))
-        if not csrf_url:
-            raise ValueError("Authentication CSRF path must remain within the target origin.")
+        csrf = login.get("csrf")
+        if csrf:
+            if not isinstance(csrf, dict) or not csrf.get("path") or not csrf.get("field"):
+                raise ValueError("Authentication csrf requires path and field values.")
+            csrf_url = _safe_join(base_url, str(csrf["path"]), base_origin=base_origin)
+            if not csrf_url:
+                raise ValueError("Authentication CSRF path must remain within the target origin.")
+            wait_for_slot()
+            csrf_response = session.get(
+                csrf_url, timeout=timeout, allow_redirects=False, stream=True
+            )
+            try:
+                if csrf_response.status_code >= 400:
+                    raise ValueError(f"Authentication CSRF page returned HTTP {csrf_response.status_code}.")
+                csrf_bytes = _read_bounded_bytes(csrf_response, MAX_BODY_BYTES)
+                if csrf_bytes is None:
+                    raise ValueError("Authentication CSRF page exceeded the 1 MB inspection limit.")
+            finally:
+                csrf_response.close()
+            parser = _HiddenInputParser()
+            parser.feed(csrf_bytes.decode("utf-8", errors="replace"))
+            csrf_value = parser.values.get(str(csrf["field"]))
+            if csrf_value is None:
+                raise ValueError(f"Authentication CSRF field was not found: {csrf['field']}")
+            values[str(csrf["field"])] = csrf_value
+
         wait_for_slot()
-        csrf_response = session.get(
-            csrf_url, timeout=timeout, allow_redirects=False, stream=True
+        response = session.request(
+            method,
+            login_url,
+            data=values,
+            timeout=timeout,
+            allow_redirects=False,
+            stream=True,
         )
         try:
-            if csrf_response.status_code >= 400:
-                raise ValueError(f"Authentication CSRF page returned HTTP {csrf_response.status_code}.")
-            content = bytearray()
-            for chunk in csrf_response.iter_content(16_384):
-                content.extend(chunk)
-                if len(content) > MAX_BODY_BYTES:
-                    raise ValueError("Authentication CSRF page exceeded the 1 MB inspection limit.")
-        finally:
-            csrf_response.close()
-        parser = _HiddenInputParser()
-        parser.feed(bytes(content).decode("utf-8", errors="replace"))
-        csrf_value = parser.values.get(str(csrf["field"]))
-        if csrf_value is None:
-            raise ValueError(f"Authentication CSRF field was not found: {csrf['field']}")
-        values[str(csrf["field"])] = csrf_value
-    wait_for_slot()
-    response = session.request(
-        method,
-        login_url,
-        data=values,
-        timeout=timeout,
-        allow_redirects=False,
-        stream=True,
-    )
-    try:
-        if response.status_code >= 400:
-            raise ValueError(f"Authentication request returned HTTP {response.status_code}.")
-        total = 0
-        for chunk in response.iter_content(16_384):
-            total += len(chunk)
-            if total > MAX_BODY_BYTES:
+            if response.status_code >= 400:
+                raise ValueError(f"Authentication request returned HTTP {response.status_code}.")
+            if _read_bounded_bytes(response, MAX_BODY_BYTES) is None:
                 raise ValueError("Authentication response exceeded the 1 MB inspection limit.")
-    finally:
-        response.close()
-    return session
+        finally:
+            response.close()
+        return session
+    except Exception:
+        session.close()
+        raise
 
 
 def _remote_finding(
@@ -247,20 +334,26 @@ def _request_limited(
     delay: float,
     last_request: List[float],
     request_limit: int = MAX_REDIRECTS + 1,
+    base_origin: Optional[Tuple[str, str, int]] = None,
 ) -> Tuple[Optional[requests.Response], Optional[str], int]:
     current_url = url
     requests_used = 0
+    debug_enabled = logger.isEnabledFor(logging.DEBUG)
+
     for _ in range(min(MAX_REDIRECTS + 1, request_limit)):
         current = time.monotonic()
         wait = delay - (current - last_request[0])
         if wait > 0:
             time.sleep(wait)
         last_request[0] = time.monotonic()
-        _validate_private_url(current_url)
+
         parsed_url = urlparse(current_url)
-        log_url = f"{parsed_url.scheme}://{parsed_url.netloc}{parsed_url.path}"
-        request_started = time.monotonic()
-        logger.debug("Requesting %s", log_url)
+        validated_origin = _validate_parsed_private_url(parsed_url)
+        if debug_enabled:
+            log_url = f"{parsed_url.scheme}://{parsed_url.netloc}{parsed_url.path}"
+            request_started = time.monotonic()
+            logger.debug("Requesting %s", log_url)
+
         response = session.get(
             current_url,
             timeout=timeout,
@@ -268,36 +361,46 @@ def _request_limited(
             stream=True,
         )
         requests_used += 1
-        logger.debug(
-            "Received HTTP %d from %s in %.3fs",
-            response.status_code,
-            log_url,
-            time.monotonic() - request_started,
-        )
+
+        if debug_enabled:
+            logger.debug(
+                "Received HTTP %d from %s in %.3fs",
+                response.status_code,
+                log_url,
+                time.monotonic() - request_started,
+            )
+
         if response.is_redirect:
             location = response.headers.get("Location")
             response.close()
             if not location:
                 return None, "Redirect response did not include a Location header.", requests_used
-            next_url = _safe_join(current_url, location)
+            next_url = _safe_join(current_url, location, base_origin=base_origin or validated_origin)
             if not next_url:
                 return None, "Redirect left the original target origin; it was blocked.", requests_used
             current_url = next_url
             continue
-        chunks = []
-        size = 0
-        for chunk in response.iter_content(16_384):
-            size += len(chunk)
-            if size > MAX_BODY_BYTES:
-                response.close()
-                return None, "Response exceeded the configured 1 MB inspection limit.", requests_used
-            chunks.append(chunk)
-        response._content = b"".join(chunks)
+
+        body_bytes = _read_bounded_bytes(response, MAX_BODY_BYTES)
+        if body_bytes is None:
+            return None, "Response exceeded the configured 1 MB inspection limit.", requests_used
+        response._content = body_bytes
         response._content_consumed = True
-        logger.debug("Read %d response bytes from %s", size, log_url)
+        if debug_enabled:
+            logger.debug("Read %d response bytes from %s", len(body_bytes), log_url)
         return response, None, requests_used
+
     warning = "Request budget exhausted while following redirects." if request_limit <= requests_used else "Redirect limit exceeded."
     return None, warning, requests_used
+
+
+def _response_contains_canary(response: requests.Response) -> bool:
+    raw = response.content
+    enc = (response.encoding or "").lower()
+    if "utf-16" in enc or "utf-32" in enc:
+        return CANARY in raw.decode(enc, errors="replace")
+    # Fast byte search skips requests.Response.text's pure-Python charset_normalizer scan
+    return _CANARY_BYTES in raw
 
 
 def scan_remote_url(
@@ -322,142 +425,178 @@ def scan_remote_url(
         raise ValueError("delay must be between 0.1 and 60 seconds.")
     if not 0.1 <= timeout <= 30:
         raise ValueError("timeout must be between 0.1 and 30 seconds.")
+
     started = time.monotonic()
-    origin = _origin(target_url)
-    start = target_url if urlparse(target_url).path else target_url.rstrip("/") + "/"
-    parsed_start = urlparse(start)
+    parsed_start = urlparse(target_url)
+    origin = _validate_parsed_private_url(parsed_start)
     root = urlunparse((parsed_start.scheme, parsed_start.netloc, parsed_start.path or "/", "", "", ""))
+
     auth_config = _read_auth_config(auth_config_path)
     login_config = auth_config.get("login", {})
     if login_config and not isinstance(login_config, dict):
         raise ValueError("Authentication 'login' must be an object.")
     if login_config and (1 + int(bool(login_config.get("csrf")))) > max_requests:
         raise ValueError("Request budget is too small for the configured authentication workflow.")
-    anonymous = requests.Session()
+
+    req = _get_requests()
+    anonymous = req.Session()
     anonymous.trust_env = False
-    authenticated = _auth_session(root, auth_config, timeout, delay)
-    queue = deque([(root, 0)])
-    visited: Set[str] = set()
-    findings: List[Finding] = []
-    forms: List[Dict[str, object]] = []
-    last_request = [0.0]
-    requests_made = int(authenticated is not None) + int(bool(auth_config.get("login", {}).get("csrf")))
-    result = ScanResult(app_name=f"remote:{origin[1]}")
-    logger.debug(
-        "Starting private-target scan of %s (page limit=%d, depth=%d, request budget=%d)",
-        root,
-        max_pages,
-        max_depth,
-        max_requests,
-    )
-    queued = {root}
+    authenticated: Optional[requests.Session] = None
 
-    while queue and len(visited) < max_pages and requests_made < max_requests:
-        url, depth = queue.popleft()
-        if url in visited:
-            continue
-        visited.add(url)
-        response, warning, used = _request_limited(
-            anonymous, url, timeout, delay, last_request, max_requests - requests_made
+    try:
+        authenticated = _auth_session(root, auth_config, timeout, delay, base_origin=origin)
+        queue = deque([(root, 0)])
+        visited: Set[str] = set()
+        findings: List[Finding] = []
+        forms: List[Dict[str, object]] = []
+        last_request = [0.0]
+        requests_made = int(authenticated is not None) + int(bool(login_config.get("csrf"))) if login_config else 0
+        result = ScanResult(app_name=f"remote:{origin[1]}")
+        logger.debug(
+            "Starting private-target scan of %s (page limit=%d, depth=%d, request budget=%d)",
+            root,
+            max_pages,
+            max_depth,
+            max_requests,
         )
-        requests_made += used
-        result.routes_tested += 1
-        if warning:
-            result.warnings.append(f"{url}: {warning}")
-            continue
-        if response is None:
-            continue
+        queued = {root}
+        page_parser = _PageParser()
 
-        headers = dict(response.headers)
-        findings.extend(check_security_headers(headers, url))
-        findings.extend(check_cookie_security(headers, url))
-        findings.extend(check_response_hardening(headers, url))
-        body = response.content.decode(response.encoding or "utf-8", errors="replace")
-        if response.status_code >= 500:
-            findings.append(_remote_finding(
-                VulnerabilityType.SENSITIVE_DATA_EXPOSURE,
-                Severity.LOW,
-                url,
-                "PYSEC-DAST-002",
-                "CWE-209",
-                f"A benign GET returned HTTP {response.status_code}. Review error handling for information disclosure.",
-                body[:240],
-                "Return a generic error page and keep diagnostics in server-side logs.",
-                status="potential",
-            ))
+        while queue and len(visited) < max_pages and requests_made < max_requests:
+            url, depth = queue.popleft()
+            if url in visited:
+                continue
+            visited.add(url)
+            response, warning, used = _request_limited(
+                anonymous, url, timeout, delay, last_request, max_requests - requests_made,
+                base_origin=origin,
+            )
+            requests_made += used
+            result.routes_tested += 1
+            if warning:
+                result.warnings.append(f"{url}: {warning}")
+                continue
+            if response is None:
+                continue
 
-        content_type = response.headers.get("Content-Type", "").lower()
-        if "html" in content_type or "<html" in body[:512].lower():
-            parser = _PageParser()
-            parser.feed(body)
-            for form in parser.forms:
-                action = _safe_join(url, str(form.get("action", "")))
-                forms.append({
-                    "page": url,
-                    "action": action or str(form.get("action", "")),
-                    "method": form.get("method", "get"),
-                    "fields": form.get("fields", []),
-                })
-            for link in parser.links:
-                child = _safe_join(url, link)
-                if (
-                    child
-                    and child not in visited
-                    and child not in queued
-                    and depth < max_depth
-                    and len(queue) + len(visited) < max_pages
-                ):
-                    queue.append((child, depth + 1))
-                    queued.add(child)
+            headers = response.headers
+            findings.extend(check_security_headers(headers, url))
+            findings.extend(check_cookie_security(headers, url))
+            findings.extend(check_response_hardening(headers, url))
 
-            if active and requests_made < max_requests:
-                canary_url = url + ("&" if "?" in url else "?") + "pysecure_probe=" + CANARY
-                canary_response, canary_warning, used = _request_limited(
-                    anonymous, canary_url, timeout, delay, last_request,
-                    max_requests - requests_made,
-                )
-                requests_made += used
-                if canary_warning:
-                    result.warnings.append(f"{canary_url}: {canary_warning}")
-                elif canary_response is not None and CANARY in canary_response.text:
-                    findings.append(_remote_finding(
-                        VulnerabilityType.XSS,
-                        Severity.MEDIUM,
-                        url,
-                        "PYSEC-DAST-001",
-                        "CWE-79",
-                        "A harmless unique canary was reflected in the HTML response. This is a potential output-encoding issue, not proof of executable script.",
-                        f"Reflected canary {CANARY}",
-                        "Contextually encode untrusted data and review the response context.",
-                        status="potential",
-                    ))
+            encoding = response.encoding or "utf-8"
+            raw_content = response.content
+            content_type = headers.get("Content-Type", "").lower()
+            is_html = "html" in content_type
 
-    result.routes_scanned = len(visited)
-    result.forms_discovered = forms
+            if is_html:
+                body = raw_content.decode(encoding, errors="replace")
+            else:
+                # Avoid decoding huge non-HTML payloads unless HTML sniffing triggers
+                prefix = raw_content[:1024].decode(encoding, errors="replace")
+                if "<html" in prefix[:512].lower():
+                    is_html = True
+                    body = raw_content.decode(encoding, errors="replace")
+                else:
+                    body = prefix
 
-    _run_authorization_checks(
-        target_url, auth_config, authenticated, timeout, delay, last_request,
-        max_requests - requests_made, findings, result,
-    )
+            if response.status_code >= 500:
+                findings.append(_remote_finding(
+                    VulnerabilityType.SENSITIVE_DATA_EXPOSURE,
+                    Severity.LOW,
+                    url,
+                    "PYSEC-DAST-002",
+                    "CWE-209",
+                    f"A benign GET returned HTTP {response.status_code}. Review error handling for information disclosure.",
+                    body[:240],
+                    "Return a generic error page and keep diagnostics in server-side logs.",
+                    status="potential",
+                ))
 
-    if browser:
-        _run_browser_crawl(
-            root, timeout, delay, max_requests - requests_made, max_pages, max_depth, result,
-            findings, authenticated,
+            if is_html:
+                page_parser.reset_page()
+                page_parser.feed(body)
+                for form in page_parser.forms:
+                    action_raw = str(form.get("action", ""))
+                    action = _safe_join(url, action_raw, base_origin=origin)
+                    forms.append({
+                        "page": url,
+                        "action": action or action_raw,
+                        "method": form.get("method", "get"),
+                        "fields": list(form.get("fields", [])),
+                    })
+                if depth < max_depth and len(queue) + len(visited) < max_pages:
+                    seen_raw: Set[str] = set()
+                    for link in page_parser.links:
+                        if link in seen_raw:
+                            continue
+                        seen_raw.add(link)
+                        child = _safe_join(url, link, base_origin=origin)
+                        if (
+                            child
+                            and child not in visited
+                            and child not in queued
+                        ):
+                            queue.append((child, depth + 1))
+                            queued.add(child)
+                            if len(queue) + len(visited) >= max_pages:
+                                break
+
+                if active and requests_made < max_requests:
+                    canary_url = url + ("&" if "?" in url else "?") + "pysecure_probe=" + CANARY
+                    canary_response, canary_warning, used = _request_limited(
+                        anonymous, canary_url, timeout, delay, last_request,
+                        max_requests - requests_made,
+                        base_origin=origin,
+                    )
+                    requests_made += used
+                    if canary_warning:
+                        result.warnings.append(f"{canary_url}: {canary_warning}")
+                    elif canary_response is not None and _response_contains_canary(canary_response):
+                        findings.append(_remote_finding(
+                            VulnerabilityType.XSS,
+                            Severity.MEDIUM,
+                            url,
+                            "PYSEC-DAST-001",
+                            "CWE-79",
+                            "A harmless unique canary was reflected in the HTML response. This is a potential output-encoding issue, not proof of executable script.",
+                            f"Reflected canary {CANARY}",
+                            "Contextually encode untrusted data and review the response context.",
+                            status="potential",
+                        ))
+
+        result.routes_scanned = len(visited)
+        result.forms_discovered = forms
+
+        anonymous.cookies.clear()
+        _run_authorization_checks(
+            target_url, auth_config, authenticated, timeout, delay, last_request,
+            max_requests - requests_made, findings, result,
+            anonymous=anonymous, base_origin=origin,
         )
 
-    result.findings = _deduplicate(findings)
-    result.scan_duration_seconds = time.monotonic() - started
-    logger.debug(
-        "Remote scan completed: %d pages, %d forms, %d/%d requests, %d findings, %.3fs",
-        result.routes_scanned,
-        len(result.forms_discovered),
-        requests_made,
-        max_requests,
-        len(result.findings),
-        result.scan_duration_seconds,
-    )
-    return result
+        if browser:
+            _run_browser_crawl(
+                root, timeout, delay, max_requests - requests_made, max_pages, max_depth, result,
+                findings, authenticated,
+            )
+
+        result.findings = _deduplicate(findings)
+        result.scan_duration_seconds = time.monotonic() - started
+        logger.debug(
+            "Remote scan completed: %d pages, %d forms, %d/%d requests, %d findings, %.3fs",
+            result.routes_scanned,
+            len(result.forms_discovered),
+            requests_made,
+            max_requests,
+            len(result.findings),
+            result.scan_duration_seconds,
+        )
+        return result
+    finally:
+        anonymous.close()
+        if authenticated is not None:
+            authenticated.close()
 
 
 def _run_authorization_checks(
@@ -470,6 +609,8 @@ def _run_authorization_checks(
     budget: int,
     findings: List[Finding],
     result: ScanResult,
+    anonymous: Optional[requests.Session] = None,
+    base_origin: Optional[Tuple[str, str, int]] = None,
 ) -> None:
     rules = config.get("authorization", [])
     if not rules:
@@ -477,45 +618,53 @@ def _run_authorization_checks(
     if authenticated is None:
         result.warnings.append("Authorization rules configured but no authenticated login workflow was provided.")
         return
-    anonymous = requests.Session()
-    anonymous.trust_env = False
-    for rule in rules:
-        if budget <= 0:
-            result.warnings.append("Authorization checks stopped at the request budget.")
-            return
-        path = str(rule.get("path", ""))
-        url = _safe_join(base_url, path)
-        if not url:
-            result.warnings.append(f"Skipped out-of-scope authorization path: {path}")
-            continue
-        blocked = set(rule.get("unauthenticated_statuses", [401, 403, 302]))
-        expected = set(rule.get("authenticated_statuses", [200]))
-        anon_response, warning, used = _request_limited(
-            anonymous, url, timeout, delay, last_request, budget
-        )
-        budget -= used
-        if warning or anon_response is None:
-            result.warnings.append(f"Authorization check failed for {path}: {warning}")
-            continue
-        auth_response, warning, used = _request_limited(
-            authenticated, url, timeout, delay, last_request, budget
-        )
-        budget -= used
-        if warning or auth_response is None:
-            result.warnings.append(f"Authenticated authorization check failed for {path}: {warning}")
-            continue
-        result.routes_tested += 2
-        if anon_response.status_code not in blocked and auth_response.status_code in expected:
-            findings.append(_remote_finding(
-                VulnerabilityType.SENSITIVE_DATA_EXPOSURE,
-                Severity.HIGH,
-                url,
-                "PYSEC-AUTHZ-001",
-                "CWE-862",
-                "An explicitly protected route was accessible without authentication while the authenticated workflow succeeded.",
-                f"anonymous={anon_response.status_code}, authenticated={auth_response.status_code}",
-                "Enforce authorization on the server for this resource and verify the user's role before returning data.",
-            ))
+
+    owns_anon = anonymous is None
+    if anonymous is None:
+        anonymous = _get_requests().Session()
+        anonymous.trust_env = False
+
+    try:
+        for rule in rules:
+            if budget <= 0:
+                result.warnings.append("Authorization checks stopped at the request budget.")
+                return
+            path = str(rule.get("path", ""))
+            url = _safe_join(base_url, path, base_origin=base_origin)
+            if not url:
+                result.warnings.append(f"Skipped out-of-scope authorization path: {path}")
+                continue
+            blocked = set(rule.get("unauthenticated_statuses", [401, 403, 302]))
+            expected = set(rule.get("authenticated_statuses", [200]))
+            anon_response, warning, used = _request_limited(
+                anonymous, url, timeout, delay, last_request, budget, base_origin=base_origin
+            )
+            budget -= used
+            if warning or anon_response is None:
+                result.warnings.append(f"Authorization check failed for {path}: {warning}")
+                continue
+            auth_response, warning, used = _request_limited(
+                authenticated, url, timeout, delay, last_request, budget, base_origin=base_origin
+            )
+            budget -= used
+            if warning or auth_response is None:
+                result.warnings.append(f"Authenticated authorization check failed for {path}: {warning}")
+                continue
+            result.routes_tested += 2
+            if anon_response.status_code not in blocked and auth_response.status_code in expected:
+                findings.append(_remote_finding(
+                    VulnerabilityType.SENSITIVE_DATA_EXPOSURE,
+                    Severity.HIGH,
+                    url,
+                    "PYSEC-AUTHZ-001",
+                    "CWE-862",
+                    "An explicitly protected route was accessible without authentication while the authenticated workflow succeeded.",
+                    f"anonymous={anon_response.status_code}, authenticated={auth_response.status_code}",
+                    "Enforce authorization on the server for this resource and verify the user's role before returning data.",
+                ))
+    finally:
+        if owns_anon:
+            anonymous.close()
 
 
 def _run_browser_crawl(
@@ -538,6 +687,8 @@ def _run_browser_crawl(
         result.warnings.append("Browser scan requested but Playwright is not installed; install webvenom[browser].")
         return
     visited = set()
+    root_origin = _origin(root)
+    root_host = urlparse(root).hostname
     with sync_playwright() as playwright:
         browser = None
         try:
@@ -553,7 +704,7 @@ def _run_browser_crawl(
                     browser_cookie = {
                         "name": cookie.name,
                         "value": cookie.value,
-                        "domain": cookie.domain or urlparse(root).hostname,
+                        "domain": cookie.domain or root_host,
                         "path": cookie.path or "/",
                         "secure": bool(cookie.secure),
                         "httpOnly": bool(cookie.has_nonstandard_attr("HttpOnly")),
@@ -593,7 +744,7 @@ def _run_browser_crawl(
                 try:
                     if request_count >= budget:
                         route.abort()
-                    elif _origin(route.request.url) == _origin(root):
+                    elif _origin(route.request.url) == root_origin:
                         request_count += 1
                         wait = delay - (time.monotonic() - last_request[0])
                         if wait > 0:
@@ -609,7 +760,11 @@ def _run_browser_crawl(
             root_probe = root + ("&" if "?" in root else "?") + "pysecure_browser=" + CANARY
             page.goto(root_probe, wait_until="domcontentloaded", timeout=int(timeout * 1000))
             visited.add(root)
-            _collect_browser_forms(page, root, result)
+            seen_forms = {
+                (form.get("page"), form.get("action"), form.get("method"), tuple(form.get("fields", [])))
+                for form in result.forms_discovered
+            }
+            _collect_browser_forms(page, root, result, seen_forms)
             _collect_dom_sink_hits(page, root, findings)
             initial_links = page.locator("a[href]").evaluate_all(
                 "(nodes) => nodes.map(node => node.href)"
@@ -617,7 +772,7 @@ def _run_browser_crawl(
             queue = deque((link, 1) for link in initial_links) if max_depth > 0 else deque()
             while queue and len(visited) < page_limit and request_count < budget:
                 link, depth = queue.popleft()
-                safe_link = _safe_join(root, link)
+                safe_link = _safe_join(root, link, base_origin=root_origin)
                 page_url = urlunparse((*urlparse(safe_link)[:4], "", "")) if safe_link else ""
                 if not safe_link or page_url in visited:
                     continue
@@ -625,7 +780,7 @@ def _run_browser_crawl(
                     probe_url = safe_link + ("&" if "?" in safe_link else "?") + "pysecure_browser=" + CANARY
                     page.goto(probe_url, wait_until="domcontentloaded", timeout=int(timeout * 1000))
                     visited.add(page_url)
-                    _collect_browser_forms(page, safe_link, result)
+                    _collect_browser_forms(page, safe_link, result, seen_forms)
                     _collect_dom_sink_hits(page, safe_link, findings)
                     if depth < max_depth and len(queue) + len(visited) < page_limit:
                         child_links = page.locator("a[href]").evaluate_all(
@@ -644,7 +799,9 @@ def _run_browser_crawl(
                 browser.close()
 
 
-def _collect_browser_forms(page, page_url: str, result: ScanResult) -> None:
+def _collect_browser_forms(
+    page, page_url: str, result: ScanResult, existing: Optional[set] = None
+) -> None:
     discovered = page.locator("form").evaluate_all(
         """forms => forms.map(form => ({
             action: form.action,
@@ -653,10 +810,11 @@ def _collect_browser_forms(page, page_url: str, result: ScanResult) -> None:
                 .map(field => field.name).filter(Boolean)
         }))"""
     )
-    existing = {
-        (form.get("page"), form.get("action"), form.get("method"), tuple(form.get("fields", [])))
-        for form in result.forms_discovered
-    }
+    if existing is None:
+        existing = {
+            (form.get("page"), form.get("action"), form.get("method"), tuple(form.get("fields", [])))
+            for form in result.forms_discovered
+        }
     for form in discovered:
         key = (page_url, form["action"], form["method"], tuple(form["fields"]))
         if key not in existing:

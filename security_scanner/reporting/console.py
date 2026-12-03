@@ -1,5 +1,5 @@
 """Console (terminal) report output — sorted by severity, concise but detailed."""
-import sys
+from collections import Counter
 from ..models.scan_result import ScanResult
 from ..models.finding import Severity
 
@@ -44,27 +44,34 @@ def print_report(result: ScanResult) -> None:
     """Print a sorted, concise but detailed security report to the console."""
     line = "=" * 62
 
-    _safe_print(f"\n{BOLD}  SECURITY SCAN REPORT  --  {result.app_name}{RESET}")
-    _safe_print(line)
-    _safe_print(f"  Routes: {result.routes_scanned}   |   "
-                f"Tested: {result.routes_tested}   |   "
-                f"Forms: {len(result.forms_discovered)}   |   "
-                f"Browser pages: {result.browser_pages_tested}   |   "
-                f"Issues: {len(result.findings)}   |   "
-                f"Time: {result.scan_duration_seconds:.3f}s")
-    _safe_print(line)
-
+    header_lines = [
+        f"\n{BOLD}  SECURITY SCAN REPORT  --  {result.app_name}{RESET}",
+        line,
+        (
+            f"  Routes: {result.routes_scanned}   |   "
+            f"Tested: {result.routes_tested}   |   "
+            f"Forms: {len(result.forms_discovered)}   |   "
+            f"Browser pages: {result.browser_pages_tested}   |   "
+            f"Issues: {len(result.findings)}   |   "
+            f"Time: {result.scan_duration_seconds:.3f}s"
+        ),
+        line,
+    ]
     if result.warnings:
-        _safe_print("\n  --- WARNINGS ---")
+        header_lines.append("\n  --- WARNINGS ---")
         for warning in result.warnings:
-            _safe_print(f"  [!] {warning}")
+            header_lines.append(f"  [!] {warning}")
 
     if not result.findings:
-        _safe_print(f"\n  {BOLD}[OK]{RESET} No security issues found! Great job.")
-        _safe_print(line)
+        header_lines.append(f"\n  {BOLD}[OK]{RESET} No security issues found! Great job.")
+        header_lines.append(line)
+        _safe_print("\n".join(header_lines))
         return
 
-    # Sort findings: severity first, then by source (SAST before DAST), then endpoint
+    _safe_print("\n".join(header_lines))
+
+    # Pre-count severities in one pass and sort once
+    severity_counts = Counter(f.severity for f in result.findings)
     sorted_findings = sorted(
         result.findings,
         key=lambda f: (
@@ -74,54 +81,46 @@ def print_report(result: ScanResult) -> None:
         ),
     )
 
-    # Group and print by severity
     current_severity = None
-    idx = 0
+    out_lines = []
 
     for finding in sorted_findings:
-        idx += 1
-        color = SEVERITY_COLORS.get(finding.severity, "")
-        icon = SEVERITY_ICONS.get(finding.severity.value, " ?")
+        sev = finding.severity
+        color = SEVERITY_COLORS.get(sev, "")
+        icon = SEVERITY_ICONS.get(sev.value, " ?")
         source_tag = f"[{finding.source}]" if finding.source else ""
 
-        # Print severity group header when severity changes
-        if finding.severity != current_severity:
-            current_severity = finding.severity
-            count = sum(1 for f in sorted_findings if f.severity == current_severity)
-            _safe_print(f"\n  {color}{BOLD}--- {current_severity.value} ({count}) ---{RESET}")
+        if sev != current_severity:
+            current_severity = sev
+            count = severity_counts[current_severity]
+            out_lines.append(f"\n  {color}{BOLD}--- {current_severity.value} ({count}) ---{RESET}")
 
-        # Concise single-line header
-        _safe_print(
+        out_lines.append(
             f"\n  [{icon}] {color}{finding.vuln_type.value}{RESET}  "
             f"{DIM}{source_tag}{RESET}"
         )
 
-        # Location (concise — just basename of file)
-        file_short = finding.file.split("\\")[-1].split("/")[-1]
+        file_short = finding.file.rsplit("\\", 1)[-1].rsplit("/", 1)[-1]
         if finding.line > 0:
-            _safe_print(f"      at {finding.endpoint} (line {finding.line})  ->  {file_short}")
+            out_lines.append(f"      at {finding.endpoint} (line {finding.line})  ->  {file_short}")
         else:
-            _safe_print(f"      at {finding.endpoint}  ->  {file_short}")
+            out_lines.append(f"      at {finding.endpoint}  ->  {file_short}")
 
-        # Code snippet (truncated if too long)
         snippet = finding.code_snippet
         if len(snippet) > 80:
             snippet = snippet[:77] + "..."
-        _safe_print(f"      code: {snippet}")
+        out_lines.append(f"      code: {snippet}")
 
-        # Why (concise — first sentence only for display)
         why = finding.explanation
         if len(why) > 120:
             why = why[:117] + "..."
-        _safe_print(f"      why:  {why}")
+        out_lines.append(f"      why:  {why}")
 
-        # Fix (single line)
         fix = finding.fix_recommendation
         if len(fix) > 100:
             fix = fix[:97] + "..."
-        _safe_print(f"      fix:  {fix}")
+        out_lines.append(f"      fix:  {fix}")
 
-        # Before/After (only if available, concise)
         if finding.fix_before and finding.fix_after:
             before = finding.fix_before.replace("\n", " | ")
             after = finding.fix_after.replace("\n", " | ")
@@ -129,14 +128,13 @@ def print_report(result: ScanResult) -> None:
                 before = before[:67] + "..."
             if len(after) > 70:
                 after = after[:67] + "..."
-            _safe_print(f"        - {DIM}{before}{RESET}")
-            _safe_print(f"        + {after}")
+            out_lines.append(f"        - {DIM}{before}{RESET}")
+            out_lines.append(f"        + {after}")
 
-        # Reference (compact)
         if finding.reference:
-            _safe_print(f"      ref:  {DIM}{finding.reference}{RESET}")
+            out_lines.append(f"      ref:  {DIM}{finding.reference}{RESET}")
 
-    # Summary bar
-    _safe_print(f"\n{line}")
-    _safe_print(f"  TOTAL: {len(result.findings)} issues  |  {result.summary()}")
-    _safe_print(line)
+    out_lines.append(f"\n{line}")
+    out_lines.append(f"  TOTAL: {len(result.findings)} issues  |  {result.summary()}")
+    out_lines.append(line)
+    _safe_print("\n".join(out_lines))

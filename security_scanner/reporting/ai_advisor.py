@@ -7,9 +7,7 @@ and never persisted to disk, environment variables, or configuration files.
 import os
 import sys
 import json
-import getpass
-import urllib.request
-from typing import Optional, Dict, List, Any
+from typing import Optional, Dict, List
 from ..models.scan_result import ScanResult
 from ..models.finding import Finding, Severity
 
@@ -28,6 +26,7 @@ def get_session_api_key(api_key: Optional[str] = None, prompt_if_missing: bool =
         return env_key
 
     if prompt_if_missing and sys.stdin.isatty():
+        import getpass
         try:
             print("\n[AI Security Advisor] Gemini API key required for AI-generated PDF report.")
             print("(The key is kept in process memory for this session only — never saved to disk.)")
@@ -56,7 +55,9 @@ def _call_gemini(prompt: str, key: str, timeout: int = 30) -> str:
     except Exception:
         pass
 
-    # REST fallback
+    # REST fallback (lazy import avoids pulling http/email/ssl on non-AI runs)
+    import urllib.request
+
     url = (
         "https://generativelanguage.googleapis.com/v1beta/"
         f"models/gemini-2.5-flash:generateContent?key={key}"
@@ -164,11 +165,13 @@ def generate_per_finding_analysis(
         return {}
 
     results: Dict[int, Dict[str, str]] = {}
-    targets = [f for f in findings if f.severity in (Severity.CRITICAL, Severity.HIGH, Severity.MEDIUM)]
-    targets = targets[:max_findings]
+    targets = [
+        (idx, f)
+        for idx, f in enumerate(findings)
+        if f.severity in (Severity.CRITICAL, Severity.HIGH, Severity.MEDIUM)
+    ][:max_findings]
 
-    for idx, finding in enumerate(targets):
-        original_idx = findings.index(finding)
+    for original_idx, finding in targets:
         prompt = f"""You are a senior application security engineer writing a security advisory for a developer.
 
 APPLICATION: {app_name}

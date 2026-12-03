@@ -1,22 +1,12 @@
 """Main scanner orchestrator — ties everything together."""
 import logging
-import time
 import re
+import time
 from typing import List
-from ..models.finding import Finding, Severity, VulnerabilityType
+from ..models.finding import Finding
 from ..models.scan_result import ScanResult
 from .route_discovery import discover_flask_routes, discover_django_routes, discover_fastapi_routes
-from ..analyzers.a03_sql_injection import SQLInjectionAnalyzer
-from ..analyzers.a03_cross_site_scripting import XSSAnalyzer
-from ..analyzers.a02_hardcoded_secrets import SecretsAnalyzer
-from ..analyzers.a03_server_side_template_injection import SSTIAnalyzer
-from ..analyzers.a08_insecure_deserialization import DeserializationAnalyzer
-from ..analyzers.a03_command_injection import CommandInjectionAnalyzer
-from ..analyzers.a01_path_traversal import PathTraversalAnalyzer
-from ..analyzers.a10_server_side_request_forgery import SSRFAnalyzer
-from ..analyzers.a02_weak_cryptography import WeakCryptoAnalyzer
-from ..analyzers.a01_open_redirect import OpenRedirectAnalyzer
-from ..analyzers.a07_broken_authentication import JWTAnalyzer
+from ..analyzers import analyze_route
 from ..analyzers.a05_security_misconfiguration import check_flask_config, check_django_config, check_fastapi_config
 from ..dynamic.payload_tester import run_dast_tests, run_django_dast_tests, run_fastapi_dast_tests
 from ..dynamic.response_analyzer import (
@@ -24,9 +14,10 @@ from ..dynamic.response_analyzer import (
     check_cookie_security,
     check_response_hardening,
 )
-from ..analyzers.a06_vulnerable_components import scan_dependency_manifests, scan_osv_advisories
+from ..analyzers.a06_vulnerable_components import audit_dependencies
 
 logger = logging.getLogger(__name__)
+_FASTAPI_PATH_PARAM_RE = re.compile(r"\{(\w+)\}")
 
 
 def scan_app(
@@ -61,92 +52,77 @@ def scan_app(
         ScanResult with all findings.
     """
     start_time = time.perf_counter()
+    debug_enabled = logger.isEnabledFor(logging.DEBUG)
 
     # Detect framework
     detected_framework = _detect_framework(app) if framework == "auto" else framework
     result = ScanResult(app_name=_get_app_name(app))
 
-    # Step 1: Discover routes
+    # Step 1: Discover routes (skip reading source of third-party packages)
     if detected_framework == "flask":
-        routes = discover_flask_routes(app)
+        routes = discover_flask_routes(app, skip_third_party_source=True)
     elif detected_framework == "django":
-        routes = discover_django_routes()
+        routes = discover_django_routes(skip_third_party_source=True)
     elif detected_framework == "fastapi":
-        routes = discover_fastapi_routes(app)
+        routes = discover_fastapi_routes(app, skip_third_party_source=True)
     else:
         raise NotImplementedError(f"Framework '{detected_framework}' not yet supported.")
 
     result.routes_scanned = len(routes)
-    logger.debug("Discovered %d %s routes for %s", len(routes), detected_framework, result.app_name)
+    if debug_enabled:
+        logger.debug("Discovered %d %s routes for %s", len(routes), detected_framework, result.app_name)
+
     if dependency_root:
-        result.findings.extend(scan_dependency_manifests(dependency_root))
-        if osv_lookup:
-            osv_findings, osv_warnings = scan_osv_advisories(dependency_root)
-            result.findings.extend(osv_findings)
-            result.warnings.extend(osv_warnings)
+        dep_findings, dep_warnings = audit_dependencies(dependency_root, osv_lookup=osv_lookup)
+        result.findings.extend(dep_findings)
+        result.warnings.extend(dep_warnings)
 
-    # Step 2: Static Analysis (SAST) on each route
+    # Step 2: Static Analysis (SAST) on each route using shared single-pass AST facts
+    findings_extend = result.findings.extend
     for route in routes:
-        if route.source_code:
-            # Skip third-party framework/library code inside site-packages / dist-packages
-            if route.file_path and ("site-packages" in route.file_path or "dist-packages" in route.file_path):
-                continue
+        src = route.source_code
+        if not src:
+            continue
+        fp = route.file_path
+        if fp and ("site-packages" in fp or "dist-packages" in fp):
+            continue
 
+        if debug_enabled:
             route_started = time.perf_counter()
-            analyzers = [
-                SQLInjectionAnalyzer(route.path, route.file_path or "unknown", route.source_code),
-                XSSAnalyzer(route.path, route.file_path or "unknown", route.source_code),
-                SecretsAnalyzer(route.path, route.file_path or "unknown", route.source_code),
-                SSTIAnalyzer(route.path, route.file_path or "unknown", route.source_code),
-                DeserializationAnalyzer(route.path, route.file_path or "unknown", route.source_code),
-                CommandInjectionAnalyzer(route.path, route.file_path or "unknown", route.source_code),
-                PathTraversalAnalyzer(route.path, route.file_path or "unknown", route.source_code),
-                SSRFAnalyzer(route.path, route.file_path or "unknown", route.source_code),
-                WeakCryptoAnalyzer(route.path, route.file_path or "unknown", route.source_code),
-                OpenRedirectAnalyzer(route.path, route.file_path or "unknown", route.source_code),
-                JWTAnalyzer(route.path, route.file_path or "unknown", route.source_code),
-            ]
-            for analyzer in analyzers:
-                result.findings.extend(analyzer.analyze())
+            route_findings = analyze_route(route.path, fp or "unknown", src)
+            findings_extend(route_findings)
             logger.debug(
-                "Analyzed route %s with %d rules in %.3fs",
+                "Analyzed route %s with 11 rules in %.3fs",
                 route.path,
-                len(analyzers),
                 time.perf_counter() - route_started,
             )
+        else:
+            findings_extend(analyze_route(route.path, fp or "unknown", src))
 
     # Step 3: Global configuration checks
     if detected_framework == "flask":
-        result.findings.extend(check_flask_config(app))
+        findings_extend(check_flask_config(app))
     elif detected_framework == "django":
-        result.findings.extend(check_django_config())
+        findings_extend(check_django_config())
     elif detected_framework == "fastapi":
-        result.findings.extend(check_fastapi_config(app))
+        findings_extend(check_fastapi_config(app))
 
     # Step 4: Dynamic Analysis (DAST)
-    dast_started = time.perf_counter()
     if dynamic:
+        dast_started = time.perf_counter() if debug_enabled else 0.0
         try:
             if detected_framework == "flask":
-                dast_findings = run_dast_tests(app, routes, active=active_dast)
-                result.findings.extend(dast_findings)
+                findings_extend(run_dast_tests(app, routes, active=active_dast))
 
-                # Also check security headers and cookies
                 client = app.test_client()
                 for route in routes[:3]:
                     try:
                         clean_path = route.path.split("<")[0].rstrip("/") or "/"
                         response = client.get(clean_path)
                         headers = dict(response.headers)
-                        result.findings.extend(
-                            check_security_headers(headers, route.path)
-                        )
-                        result.findings.extend(
-                            check_cookie_security(headers, route.path)
-                        )
-                        result.findings.extend(
-                            check_response_hardening(headers, route.path)
-                        )
+                        findings_extend(check_security_headers(headers, route.path))
+                        findings_extend(check_cookie_security(headers, route.path))
+                        findings_extend(check_response_hardening(headers, route.path))
                         result.routes_tested += 1
                         break
                     except (KeyError, RuntimeError, TypeError, ValueError) as exc:
@@ -154,21 +130,17 @@ def scan_app(
                         continue
 
             elif detected_framework == "django":
-                dast_findings = run_django_dast_tests(routes, active=active_dast)
-                result.findings.extend(dast_findings)
+                findings_extend(run_django_dast_tests(routes, active=active_dast))
 
-                # Check security headers via Django test client
                 from django.test import Client as DjangoClient
                 client = DjangoClient()
                 for route in routes[:3]:
                     try:
                         clean_path = route.path.split("<")[0].rstrip("/") or "/"
                         response = client.get(clean_path)
-                        headers = dict(response.items()) if hasattr(response, 'items') else {}
-                        result.findings.extend(
-                            check_security_headers(headers, route.path)
-                        )
-                        result.findings.extend(check_response_hardening(headers, route.path))
+                        headers = dict(response.items()) if hasattr(response, "items") else {}
+                        findings_extend(check_security_headers(headers, route.path))
+                        findings_extend(check_response_hardening(headers, route.path))
                         result.routes_tested += 1
                         break
                     except (KeyError, RuntimeError, TypeError, ValueError) as exc:
@@ -176,24 +148,19 @@ def scan_app(
                         continue
 
             elif detected_framework == "fastapi":
-                dast_findings = run_fastapi_dast_tests(app, routes, active=active_dast)
-                result.findings.extend(dast_findings)
+                findings_extend(run_fastapi_dast_tests(app, routes, active=active_dast))
 
                 try:
                     from fastapi.testclient import TestClient
                     client = TestClient(app)
                     for route in routes[:3]:
                         try:
-                            clean_path = re.sub(r"\{(\w+)\}", "1", route.path)
+                            clean_path = _FASTAPI_PATH_PARAM_RE.sub("1", route.path)
                             response = client.get(clean_path)
                             headers = dict(response.headers)
-                            result.findings.extend(
-                                check_security_headers(headers, route.path)
-                            )
-                            result.findings.extend(
-                                check_cookie_security(headers, route.path)
-                            )
-                            result.findings.extend(check_response_hardening(headers, route.path))
+                            findings_extend(check_security_headers(headers, route.path))
+                            findings_extend(check_cookie_security(headers, route.path))
+                            findings_extend(check_response_hardening(headers, route.path))
                             result.routes_tested += 1
                             break
                         except (KeyError, RuntimeError, TypeError, ValueError) as exc:
@@ -204,21 +171,23 @@ def scan_app(
 
         except (ImportError, RuntimeError, TypeError, ValueError) as exc:
             result.warnings.append(f"DAST checks incomplete: {exc}")
-            logger.debug("DAST checks incomplete", exc_info=True)
-    if dynamic:
-        logger.debug("Completed DAST checks in %.3fs", time.perf_counter() - dast_started)
+            if debug_enabled:
+                logger.debug("DAST checks incomplete", exc_info=True)
+        if debug_enabled:
+            logger.debug("Completed DAST checks in %.3fs", time.perf_counter() - dast_started)
 
     # Step 5: Deduplicate
     result.findings = _deduplicate(result.findings)
 
     result.scan_duration_seconds = time.perf_counter() - start_time
-    logger.debug(
-        "Scan completed: %d findings, %d/%d routes tested, %.3fs",
-        len(result.findings),
-        result.routes_tested,
-        result.routes_scanned,
-        result.scan_duration_seconds,
-    )
+    if debug_enabled:
+        logger.debug(
+            "Scan completed: %d findings, %d/%d routes tested, %.3fs",
+            len(result.findings),
+            result.routes_tested,
+            result.routes_scanned,
+            result.scan_duration_seconds,
+        )
     return result
 
 
@@ -242,13 +211,10 @@ def _detect_framework(app) -> str:
 
 def _get_app_name(app) -> str:
     """Get a readable name for the application."""
-    # FastAPI / Starlette
     if hasattr(app, "title") and isinstance(app.title, str):
         return app.title
-    # Flask
     if hasattr(app, "import_name"):
         return app.import_name
-    # Django
     if hasattr(app, "name"):
         return app.name
     module = type(app).__module__
@@ -257,11 +223,15 @@ def _get_app_name(app) -> str:
 
 def _deduplicate(findings: List[Finding]) -> List[Finding]:
     """Remove duplicate findings (same type + endpoint + line + source)."""
+    if len(findings) <= 1:
+        return findings
     seen = set()
+    seen_add = seen.add
     unique = []
+    append = unique.append
     for f in findings:
         key = (f.vuln_type, f.endpoint, f.line, f.code_snippet, f.source)
         if key not in seen:
-            seen.add(key)
-            unique.append(f)
+            seen_add(key)
+            append(f)
     return unique

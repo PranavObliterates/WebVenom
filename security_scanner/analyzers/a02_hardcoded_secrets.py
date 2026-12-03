@@ -2,7 +2,7 @@
 import ast
 import re
 from typing import List
-from .base import BaseAnalyzer
+from .base import BaseAnalyzer, _ParsedSource, _SINK_SECRETS, _TAG_ASSIGN, extract_var_name
 from ..models.finding import Finding, Severity, VulnerabilityType
 
 # Patterns that suggest a variable holds a secret
@@ -26,6 +26,71 @@ WEAK_VALUES = {
     "password1", "12345678", "welcome", "monkey", "dragon",
 }
 
+_NON_SECRET_PHRASES = ("should be", "must be", "please enter", "characters")
+
+
+def _make_finding(endpoint: str, file_path: str, line: int, code: str, var_name: str, value: str) -> Finding:
+    is_weak = value.lower() in WEAK_VALUES
+    severity = Severity.HIGH if is_weak else Severity.MEDIUM
+    return Finding(
+        vuln_type=VulnerabilityType.HARDCODED_SECRET,
+        severity=severity,
+        endpoint=endpoint,
+        file=file_path,
+        line=line,
+        code_snippet=code,
+        explanation=(
+            f"Variable '{var_name}' appears to contain a hardcoded secret "
+            f"(value: '{value[:20]}...' ). Hardcoded credentials can be "
+            f"extracted from source code, version control history, or "
+            f"compiled binaries. If this is a real credential, it should "
+            f"be moved to environment variables or a secrets manager."
+        ),
+        fix_recommendation="Use environment variables instead of hardcoded secrets.",
+        fix_before=f'{var_name} = "{value}"',
+        fix_after=f'import os\n{var_name} = os.environ.get("{var_name.upper()}")',
+        reference="https://owasp.org/www-community/vulnerabilities/Use_of_hard-coded_password",
+        source="SAST",
+    )
+
+
+def analyze_parsed(
+    parsed: _ParsedSource,
+    endpoint: str,
+    file_path: str,
+    findings: List[Finding],
+) -> None:
+    """Run hardcoded secrets detection against pre-extracted AST events."""
+    if not (parsed.sink_mask & _SINK_SECRETS):
+        return
+
+    for tag, node, _end_idx in parsed.events:
+        if tag != _TAG_ASSIGN:
+            continue
+        val = node.value
+        if type(val) is ast.Constant and isinstance(val.value, str):
+            value = val.value
+            if len(value) < 3:
+                continue
+            val_lower = value.lower()
+            if len(value.split()) >= 4 or any(p in val_lower for p in _NON_SECRET_PHRASES):
+                continue
+
+            for target in node.targets:
+                var_name = extract_var_name(target)
+                if not var_name or not SECRET_VAR_PATTERNS.search(var_name):
+                    continue
+                if var_name.lower().endswith(NON_SECRET_VAR_SUFFIXES):
+                    continue
+                findings.append(_make_finding(
+                    endpoint,
+                    file_path,
+                    node.lineno,
+                    parsed.get_line_text(node.lineno),
+                    var_name,
+                    value,
+                ))
+
 
 class SecretsAnalyzer(BaseAnalyzer):
     """Detects hardcoded secrets, passwords, and API keys in source code.
@@ -36,65 +101,8 @@ class SecretsAnalyzer(BaseAnalyzer):
     """
 
     def analyze(self) -> List[Finding]:
-        visitor = _SecretsVisitor(self)
-        visitor.visit(self._tree)
+        analyze_parsed(self._parsed, self.endpoint, self.file_path, self.findings)
         return self.findings
 
     def _flag(self, line: int, code: str, var_name: str, value: str) -> None:
-        is_weak = value.lower() in WEAK_VALUES
-        severity = Severity.HIGH if is_weak else Severity.MEDIUM
-
-        self.findings.append(Finding(
-            vuln_type=VulnerabilityType.HARDCODED_SECRET,
-            severity=severity,
-            endpoint=self.endpoint,
-            file=self.file_path,
-            line=line,
-            code_snippet=code,
-            explanation=(
-                f"Variable '{var_name}' appears to contain a hardcoded secret "
-                f"(value: '{value[:20]}...' ). Hardcoded credentials can be "
-                f"extracted from source code, version control history, or "
-                f"compiled binaries. If this is a real credential, it should "
-                f"be moved to environment variables or a secrets manager."
-            ),
-            fix_recommendation="Use environment variables instead of hardcoded secrets.",
-            fix_before=f'{var_name} = "{value}"',
-            fix_after=f'import os\n{var_name} = os.environ.get("{var_name.upper()}")',
-            reference="https://owasp.org/www-community/vulnerabilities/Use_of_hard-coded_password",
-            source="SAST",
-        ))
-
-
-class _SecretsVisitor(ast.NodeVisitor):
-    """AST visitor that finds hardcoded secret assignments."""
-
-    def __init__(self, analyzer: SecretsAnalyzer):
-        self.analyzer = analyzer
-
-    def visit_Assign(self, node: ast.Assign) -> None:
-        """Detect assignments like: password = 'secret123' """
-        if isinstance(node.value, ast.Constant) and isinstance(node.value.value, str):
-            value = node.value.value
-            if len(value) < 3:
-                # Too short to be a meaningful secret
-                self.generic_visit(node)
-                return
-
-            for target in node.targets:
-                var_name = self.analyzer._extract_var_name(target)
-                if not var_name or not SECRET_VAR_PATTERNS.search(var_name):
-                    continue
-                var_lower = var_name.lower()
-                if any(var_lower.endswith(sfx) for sfx in NON_SECRET_VAR_SUFFIXES):
-                    continue
-                if len(value.split()) >= 4 or any(p in value.lower() for p in ("should be", "must be", "please enter", "characters")):
-                    continue
-                self.analyzer._flag(
-                    line=node.lineno,
-                    code=self.analyzer._get_line_text(node.lineno),
-                    var_name=var_name,
-                    value=value,
-                )
-
-        self.generic_visit(node)
+        self.findings.append(_make_finding(self.endpoint, self.file_path, line, code, var_name, value))

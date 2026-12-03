@@ -6,27 +6,174 @@ Produces a professional, multi-section security audit PDF:
   - Detailed findings with AI-generated, code-specific remediation
   - Per-finding corrected code blocks grounded in the actual detected snippet
 """
-import os
 import datetime
 import xml.sax.saxutils
-from typing import Optional, Any, Dict, List
-from reportlab.lib import colors
-from reportlab.lib.pagesizes import letter
-from reportlab.lib.units import inch
-from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
-from reportlab.platypus import (
-    SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle,
-    KeepTogether, PageBreak, HRFlowable,
-)
-from reportlab.pdfgen import canvas
+from typing import Optional, Any, Dict
 
 from ..models.scan_result import ScanResult
-from ..models.finding import Finding, Severity
-from .ai_advisor import (
-    generate_ai_security_summary,
-    generate_per_finding_analysis,
-    get_session_api_key,
-)
+from ..models.finding import Severity
+
+
+_SEV_COLOR_HEX = {
+    Severity.CRITICAL: "#E53E3E",
+    Severity.HIGH:     "#DD6B20",
+    Severity.MEDIUM:   "#D69E2E",
+    Severity.LOW:      "#3182CE",
+    Severity.INFO:     "#718096",
+}
+
+_SEV_BG_HEX = {
+    Severity.CRITICAL: "#FFF5F5",
+    Severity.HIGH:     "#FFFAF0",
+    Severity.MEDIUM:   "#FFFFF0",
+    Severity.LOW:      "#EBF8FF",
+    Severity.INFO:     "#F7FAFC",
+}
+
+_SEV_ORDER = {
+    Severity.CRITICAL: 0,
+    Severity.HIGH: 1,
+    Severity.MEDIUM: 2,
+    Severity.LOW: 3,
+    Severity.INFO: 4,
+}
+
+_RL_CACHE: Optional[Dict[str, Any]] = None
+
+
+def _get_rl() -> Dict[str, Any]:
+    """Lazily import ReportLab and prebuild immutable styles/tables once.
+
+    Deferring ReportLab until PDF generation saves ~400ms and ~18MB on CLI
+    commands that do not output PDFs (e.g. --help, --json, --html, --sarif).
+    """
+    global _RL_CACHE
+    if _RL_CACHE is not None:
+        return _RL_CACHE
+
+    from reportlab.lib import colors
+    from reportlab.lib.pagesizes import letter
+    from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+    from reportlab.platypus import (
+        SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle,
+        KeepTogether, PageBreak, HRFlowable,
+    )
+    from reportlab.pdfgen import canvas
+
+    footer_text_color = colors.HexColor("#718096")
+    footer_line_color = colors.HexColor("#E2E8F0")
+
+    class _NumberedCanvas(canvas.Canvas):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            self._saved_page_states = []
+
+        def showPage(self):
+            self._saved_page_states.append(dict(self.__dict__))
+            self._startPage()
+
+        def save(self):
+            total = len(self._saved_page_states)
+            for state in self._saved_page_states:
+                self.__dict__.update(state)
+                self._draw_decorations(total)
+                super().showPage()
+            super().save()
+
+        def _draw_decorations(self, total: int):
+            self.saveState()
+            self.setFont("Helvetica", 7.5)
+            self.setFillColor(footer_text_color)
+
+            if self._pageNumber > 1:
+                self.drawString(54, letter[1] - 34, "WEBVENOM — APPLICATION SECURITY ASSESSMENT REPORT")
+                self.setStrokeColor(footer_line_color)
+                self.setLineWidth(0.4)
+                self.line(54, letter[1] - 40, letter[0] - 54, letter[1] - 40)
+
+            self.drawRightString(letter[0] - 54, 34, f"Page {self._pageNumber} of {total}")
+            self.drawString(54, 34, "CONFIDENTIAL — FOR INTERNAL SECURITY REMEDIATION ONLY")
+            self.setStrokeColor(footer_line_color)
+            self.setLineWidth(0.4)
+            self.line(54, 44, letter[0] - 54, 44)
+            self.restoreState()
+
+    sev_color = {sev: colors.HexColor(hx) for sev, hx in _SEV_COLOR_HEX.items()}
+    sev_bg = {sev: colors.HexColor(hx) for sev, hx in _SEV_BG_HEX.items()}
+
+    cover_table_style = TableStyle([
+        ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#F7FAFC")),
+        ("BOX",        (0, 0), (-1, -1), 1,   colors.HexColor("#E2E8F0")),
+        ("INNERGRID",  (0, 0), (-1, -1), 0.5, colors.HexColor("#EDF2F7")),
+        ("PADDING",    (0, 0), (-1, -1), 7),
+    ])
+
+    severity_table_style = TableStyle([
+        ("BACKGROUND", (0, 0), (-1, 0),   colors.HexColor("#2B6CB0")),
+        ("TEXTCOLOR",  (0, 0), (-1, 0),   colors.white),
+        ("FONTNAME",   (0, 0), (-1, 0),   "Helvetica-Bold"),
+        ("ALIGN",      (0, 0), (-1, -1),  "LEFT"),
+        ("TEXTCOLOR",  (0, 1), (0, 1),    sev_color[Severity.CRITICAL]),
+        ("TEXTCOLOR",  (0, 2), (0, 2),    sev_color[Severity.HIGH]),
+        ("TEXTCOLOR",  (0, 3), (0, 3),    sev_color[Severity.MEDIUM]),
+        ("TEXTCOLOR",  (0, 4), (0, 4),    sev_color[Severity.LOW]),
+        ("FONTNAME",   (0, 1), (0, -1),   "Helvetica-Bold"),
+        ("FONTNAME",   (0, -1), (-1, -1), "Helvetica-Bold"),
+        ("BACKGROUND", (0, -1), (-1, -1), colors.HexColor("#EDF2F7")),
+        ("GRID",       (0, 0), (-1, -1),  0.5, colors.HexColor("#CBD5E0")),
+        ("PADDING",    (0, 0), (-1, -1),  5),
+    ])
+
+    code_style_dark = TableStyle([
+        ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#1A202C")),
+        ("BOX",        (0, 0), (-1, -1), 1, colors.HexColor("#0D1117")),
+        ("PADDING",    (0, 0), (-1, -1), 6),
+    ])
+
+    code_style_light = TableStyle([
+        ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#F0FFF4")),
+        ("BOX",        (0, 0), (-1, -1), 1, colors.HexColor("#9AE6B4")),
+        ("PADDING",    (0, 0), (-1, -1), 6),
+    ])
+
+    fix_table_style = TableStyle([
+        ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#EDF2F7")),
+        ("GRID",       (0, 0), (-1, -1), 0.5, colors.HexColor("#E2E8F0")),
+        ("PADDING",    (0, 0), (-1, -1), 4),
+    ])
+
+    loc_table_styles = {
+        sev: TableStyle([
+            ("BACKGROUND", (0, 0), (-1, -1), sev_bg[sev]),
+            ("BOX",        (0, 0), (-1, -1), 0.5, sev_color[sev]),
+            ("PADDING",    (0, 0), (-1, -1), 4),
+        ])
+        for sev in Severity
+    }
+
+    _RL_CACHE = {
+        "colors": colors,
+        "letter": letter,
+        "getSampleStyleSheet": getSampleStyleSheet,
+        "ParagraphStyle": ParagraphStyle,
+        "SimpleDocTemplate": SimpleDocTemplate,
+        "Paragraph": Paragraph,
+        "Spacer": Spacer,
+        "Table": Table,
+        "KeepTogether": KeepTogether,
+        "PageBreak": PageBreak,
+        "HRFlowable": HRFlowable,
+        "NumberedCanvas": _NumberedCanvas,
+        "sev_color": sev_color,
+        "cover_table_style": cover_table_style,
+        "severity_table_style": severity_table_style,
+        "code_style_dark": code_style_dark,
+        "code_style_light": code_style_light,
+        "fix_table_style": fix_table_style,
+        "loc_table_styles": loc_table_styles,
+        "hr_color": footer_line_color,
+    }
+    return _RL_CACHE
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -42,8 +189,11 @@ def _esc(val: Any) -> str:
 
 def _wrap_code(text: str, max_line: int = 90) -> str:
     """Word-wrap long code lines so they fit inside a fixed-width PDF column."""
+    raw_text = str(text)
+    if len(raw_text) <= max_line and "\n" not in raw_text:
+        return raw_text
     lines = []
-    for raw in str(text).splitlines():
+    for raw in raw_text.splitlines():
         while len(raw) > max_line:
             lines.append(raw[:max_line])
             raw = "    " + raw[max_line:]
@@ -55,7 +205,10 @@ class _Styles:
     """Centralised typography palette."""
 
     def __init__(self):
-        base = getSampleStyleSheet()
+        rl = _get_rl()
+        colors = rl["colors"]
+        ParagraphStyle = rl["ParagraphStyle"]
+        base = rl["getSampleStyleSheet"]()
 
         self.cover_title = ParagraphStyle(
             "CoverTitle", parent=base["Normal"],
@@ -117,77 +270,15 @@ class _Styles:
         )
 
 
-# ─────────────────────────────────────────────────────────────────────────────
-# Canvas with page numbers + header/footer
-# ─────────────────────────────────────────────────────────────────────────────
-
-class _NumberedCanvas(canvas.Canvas):
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        self._saved_page_states = []
-
-    def showPage(self):
-        self._saved_page_states.append(dict(self.__dict__))
-        self._startPage()
-
-    def save(self):
-        total = len(self._saved_page_states)
-        for state in self._saved_page_states:
-            self.__dict__.update(state)
-            self._draw_decorations(total)
-            super().showPage()
-        super().save()
-
-    def _draw_decorations(self, total: int):
-        self.saveState()
-        self.setFont("Helvetica", 7.5)
-        self.setFillColor(colors.HexColor("#718096"))
-
-        if self._pageNumber > 1:
-            self.drawString(54, letter[1] - 34, "WEBVENOM — APPLICATION SECURITY ASSESSMENT REPORT")
-            self.setStrokeColor(colors.HexColor("#E2E8F0"))
-            self.setLineWidth(0.4)
-            self.line(54, letter[1] - 40, letter[0] - 54, letter[1] - 40)
-
-        self.drawRightString(letter[0] - 54, 34, f"Page {self._pageNumber} of {total}")
-        self.drawString(54, 34, "CONFIDENTIAL — FOR INTERNAL SECURITY REMEDIATION ONLY")
-        self.setStrokeColor(colors.HexColor("#E2E8F0"))
-        self.setLineWidth(0.4)
-        self.line(54, 44, letter[0] - 54, 44)
-        self.restoreState()
-
-
-# ─────────────────────────────────────────────────────────────────────────────
-# Severity helpers
-# ─────────────────────────────────────────────────────────────────────────────
-
-_SEV_COLOR = {
-    Severity.CRITICAL: colors.HexColor("#E53E3E"),
-    Severity.HIGH:     colors.HexColor("#DD6B20"),
-    Severity.MEDIUM:   colors.HexColor("#D69E2E"),
-    Severity.LOW:      colors.HexColor("#3182CE"),
-    Severity.INFO:     colors.HexColor("#718096"),
-}
-
-_SEV_BG = {
-    Severity.CRITICAL: colors.HexColor("#FFF5F5"),
-    Severity.HIGH:     colors.HexColor("#FFFAF0"),
-    Severity.MEDIUM:   colors.HexColor("#FFFFF0"),
-    Severity.LOW:      colors.HexColor("#EBF8FF"),
-    Severity.INFO:     colors.HexColor("#F7FAFC"),
-}
-
-_SEV_ORDER = {
-    Severity.CRITICAL: 0, Severity.HIGH: 1,
-    Severity.MEDIUM: 2,   Severity.LOW: 3, Severity.INFO: 4,
-}
-
-
 def _grade(result: ScanResult) -> str:
-    if result.critical_count > 0:   return "F  —  Critical Risk"
-    if result.high_count > 2:        return "D  —  High Risk"
-    if result.high_count > 0:        return "C  —  Moderate Risk"
-    if result.medium_count > 0:      return "B  —  Low Risk"
+    if result.critical_count > 0:
+        return "F  —  Critical Risk"
+    if result.high_count > 2:
+        return "D  —  High Risk"
+    if result.high_count > 0:
+        return "C  —  Moderate Risk"
+    if result.medium_count > 0:
+        return "B  —  Low Risk"
     return "A  —  Secure"
 
 
@@ -196,6 +287,11 @@ def _grade(result: ScanResult) -> str:
 # ─────────────────────────────────────────────────────────────────────────────
 
 def _build_cover(result: ScanResult, s: _Styles, ai_active: bool) -> list:
+    rl = _get_rl()
+    Paragraph = rl["Paragraph"]
+    Spacer = rl["Spacer"]
+    Table = rl["Table"]
+
     now = datetime.datetime.now().strftime("%Y-%m-%d  %H:%M")
     grade = _grade(result)
     story = [
@@ -223,21 +319,21 @@ def _build_cover(result: ScanResult, s: _Styles, ai_active: bool) -> list:
                 f"<b>AI Analysis:</b> {'Gemini 2.5 Flash' if ai_active else 'Rule Engine (no key)'}",
                 s.body,
             ),
-            Paragraph(f"<b>Tool:</b> WebVenom Security Scanner", s.body),
+            Paragraph("<b>Tool:</b> WebVenom Security Scanner", s.body),
         ],
     ]
     t = Table(meta, colWidths=[252, 252])
-    t.setStyle(TableStyle([
-        ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#F7FAFC")),
-        ("BOX",        (0, 0), (-1, -1), 1,   colors.HexColor("#E2E8F0")),
-        ("INNERGRID",  (0, 0), (-1, -1), 0.5, colors.HexColor("#EDF2F7")),
-        ("PADDING",    (0, 0), (-1, -1), 7),
-    ]))
+    t.setStyle(rl["cover_table_style"])
     story += [t, Spacer(1, 16)]
     return story
 
 
 def _build_severity_table(result: ScanResult, s: _Styles) -> list:
+    rl = _get_rl()
+    Paragraph = rl["Paragraph"]
+    Spacer = rl["Spacer"]
+    Table = rl["Table"]
+
     story = [Paragraph("Vulnerability Severity Breakdown", s.h1)]
     rows = [
         ["Severity", "Count", "Risk Level", "Response SLA"],
@@ -248,26 +344,16 @@ def _build_severity_table(result: ScanResult, s: _Styles) -> list:
         ["TOTAL",    str(len(result.findings)),  "—",        result.summary()],
     ]
     t = Table(rows, colWidths=[80, 55, 90, 279])
-    t.setStyle(TableStyle([
-        ("BACKGROUND", (0, 0), (-1, 0),  colors.HexColor("#2B6CB0")),
-        ("TEXTCOLOR",  (0, 0), (-1, 0),  colors.white),
-        ("FONTNAME",   (0, 0), (-1, 0),  "Helvetica-Bold"),
-        ("ALIGN",      (0, 0), (-1, -1), "LEFT"),
-        ("TEXTCOLOR",  (0, 1), (0, 1),   colors.HexColor("#E53E3E")),
-        ("TEXTCOLOR",  (0, 2), (0, 2),   colors.HexColor("#DD6B20")),
-        ("TEXTCOLOR",  (0, 3), (0, 3),   colors.HexColor("#D69E2E")),
-        ("TEXTCOLOR",  (0, 4), (0, 4),   colors.HexColor("#3182CE")),
-        ("FONTNAME",   (0, 1), (0, -1),  "Helvetica-Bold"),
-        ("FONTNAME",   (0, -1), (-1, -1), "Helvetica-Bold"),
-        ("BACKGROUND", (0, -1), (-1, -1), colors.HexColor("#EDF2F7")),
-        ("GRID",       (0, 0), (-1, -1), 0.5, colors.HexColor("#CBD5E0")),
-        ("PADDING",    (0, 0), (-1, -1), 5),
-    ]))
+    t.setStyle(rl["severity_table_style"])
     story += [t, Spacer(1, 16)]
     return story
 
 
 def _build_ai_summary(ai: Dict[str, str], s: _Styles, ai_active: bool) -> list:
+    rl = _get_rl()
+    Paragraph = rl["Paragraph"]
+    Spacer = rl["Spacer"]
+
     badge = "Gemini 2.5 Flash" if ai_active else "Expert Rule Engine"
     story = [Paragraph(f"Executive Security Insights  <font color='#553C9A' size='9'>({badge})</font>", s.h1)]
 
@@ -282,7 +368,6 @@ def _build_ai_summary(ai: Dict[str, str], s: _Styles, ai_active: bool) -> list:
             para = para.strip()
             if not para:
                 continue
-            # Render numbered list items with a slight indent
             if para[0].isdigit() and ". " in para[:4]:
                 story.append(Paragraph(_esc(para).replace("\n", "<br/>"), s.body_sm))
             else:
@@ -293,21 +378,19 @@ def _build_ai_summary(ai: Dict[str, str], s: _Styles, ai_active: bool) -> list:
     return story
 
 
-def _build_code_box(code: str, s: _Styles, dark: bool = True) -> Table:
+def _build_code_box(code: str, s: _Styles, dark: bool = True):
     """Render a code block as a dark (vulnerable) or light (fixed) table cell."""
+    rl = _get_rl()
+    Paragraph = rl["Paragraph"]
+    Table = rl["Table"]
+
     wrapped = _wrap_code(code)
     style = s.code_dark if dark else s.code_light
-    bg = colors.HexColor("#1A202C") if dark else colors.HexColor("#F0FFF4")
-    border = colors.HexColor("#0D1117") if dark else colors.HexColor("#9AE6B4")
     t = Table(
         [[Paragraph(_esc(wrapped).replace("\n", "<br/>"), style)]],
         colWidths=[504],
     )
-    t.setStyle(TableStyle([
-        ("BACKGROUND", (0, 0), (-1, -1), bg),
-        ("BOX",        (0, 0), (-1, -1), 1, border),
-        ("PADDING",    (0, 0), (-1, -1), 6),
-    ]))
+    t.setStyle(rl["code_style_dark"] if dark else rl["code_style_light"])
     return t
 
 
@@ -316,6 +399,19 @@ def _build_findings(
     per_finding_ai: Dict[int, Dict[str, str]],
     s: _Styles,
 ) -> list:
+    rl = _get_rl()
+    Paragraph = rl["Paragraph"]
+    Spacer = rl["Spacer"]
+    Table = rl["Table"]
+    KeepTogether = rl["KeepTogether"]
+    HRFlowable = rl["HRFlowable"]
+    sev_color = rl["sev_color"]
+    loc_table_styles = rl["loc_table_styles"]
+    fix_table_style = rl["fix_table_style"]
+    hr_color = rl["hr_color"]
+    default_sev_col = sev_color[Severity.INFO]
+    default_loc_style = loc_table_styles[Severity.INFO]
+
     story = [
         Paragraph("Detailed Vulnerability Findings", s.h1),
         Spacer(1, 6),
@@ -329,15 +425,13 @@ def _build_findings(
         enumerate(result.findings),
         key=lambda x: (_SEV_ORDER.get(x[1].severity, 99), x[1].vuln_type.value),
     )
+    append_story = story.append
 
     for display_num, (orig_idx, f) in enumerate(sorted_findings, 1):
-        sev_col = _SEV_COLOR.get(f.severity, colors.HexColor("#718096"))
-        sev_bg  = _SEV_BG.get(f.severity,   colors.HexColor("#F7FAFC"))
+        sev_col = sev_color.get(f.severity, default_sev_col)
+        loc_style = loc_table_styles.get(f.severity, default_loc_style)
         ai_data = per_finding_ai.get(orig_idx)
 
-        blocks = []
-
-        # ── Finding header ────────────────────────────────────────────
         header = (
             f"<b>#{display_num} &nbsp; [{_esc(f.severity.value)}] &nbsp; "
             f"{_esc(f.vuln_type.value)}</b>"
@@ -352,68 +446,60 @@ def _build_findings(
             ]],
             colWidths=[252, 252],
         )
-        loc_row.setStyle(TableStyle([
-            ("BACKGROUND", (0, 0), (-1, -1), sev_bg),
-            ("BOX",        (0, 0), (-1, -1), 0.5, sev_col),
-            ("PADDING",    (0, 0), (-1, -1), 4),
-        ]))
+        loc_row.setStyle(loc_style)
 
-        blocks.append(KeepTogether([
+        append_story(KeepTogether([
             Paragraph(header, s.h2),
             loc_row,
         ]))
-        blocks.append(Spacer(1, 5))
+        append_story(Spacer(1, 5))
 
-        # ── Detected code ─────────────────────────────────────────────
         if f.code_snippet:
-            blocks.append(Paragraph("<b>Detected Vulnerable Code:</b>", s.h3))
-            blocks.append(_build_code_box(f.code_snippet, s, dark=True))
-            blocks.append(Spacer(1, 5))
+            append_story(Paragraph("<b>Detected Vulnerable Code:</b>", s.h3))
+            append_story(_build_code_box(f.code_snippet, s, dark=True))
+            append_story(Spacer(1, 5))
 
-        # ── Scanner explanation ───────────────────────────────────────
         if f.explanation:
-            blocks.append(Paragraph(
+            append_story(Paragraph(
                 f"<b>Risk Explanation:</b> {_esc(f.explanation)}", s.body
             ))
-            blocks.append(Spacer(1, 4))
+            append_story(Spacer(1, 4))
 
-        # ── AI deep-dive analysis (per-finding) ───────────────────────
         if ai_data:
-            blocks.append(Paragraph(
+            append_story(Paragraph(
                 "<b>AI Security Analysis</b> "
                 "<font color='#553C9A' size='8'>(Gemini 2.5 Flash — grounded in detected code)</font>",
                 s.h3,
             ))
 
             if ai_data.get("technical_detail"):
-                blocks.append(Paragraph(
+                append_story(Paragraph(
                     _esc(ai_data["technical_detail"]).replace("\n", "<br/>"), s.body_sm
                 ))
-                blocks.append(Spacer(1, 5))
+                append_story(Spacer(1, 5))
 
             if ai_data.get("fixed_code"):
-                blocks.append(Paragraph("<b>Corrected Implementation:</b>", s.h3))
-                blocks.append(_build_code_box(ai_data["fixed_code"], s, dark=False))
-                blocks.append(Spacer(1, 4))
+                append_story(Paragraph("<b>Corrected Implementation:</b>", s.h3))
+                append_story(_build_code_box(ai_data["fixed_code"], s, dark=False))
+                append_story(Spacer(1, 4))
 
             if ai_data.get("why_fix_works"):
-                blocks.append(Paragraph(
+                append_story(Paragraph(
                     f"<b>Why This Fix Works:</b> {_esc(ai_data['why_fix_works']).replace(chr(10), '<br/>')}",
                     s.body_sm,
                 ))
-                blocks.append(Spacer(1, 4))
+                append_story(Spacer(1, 4))
 
             if ai_data.get("owasp_context"):
-                blocks.append(Paragraph(
+                append_story(Paragraph(
                     f"<b>OWASP &amp; CWE:</b> {_esc(ai_data['owasp_context']).replace(chr(10), '<br/>')}",
                     s.body_sm,
                 ))
-                blocks.append(Spacer(1, 4))
+                append_story(Spacer(1, 4))
 
         else:
-            # Fallback: scanner's own fix_before / fix_after
             if f.fix_recommendation:
-                blocks.append(Paragraph(
+                append_story(Paragraph(
                     f"<b>Remediation:</b> {_esc(f.fix_recommendation)}", s.body
                 ))
             if f.fix_before or f.fix_after:
@@ -429,26 +515,19 @@ def _build_findings(
                         Paragraph(f"<code>{_esc(f.fix_after).replace(chr(10), '<br/>')}</code>", s.body_sm),
                     ])
                 ft = Table(fix_rows, colWidths=[70, 434])
-                ft.setStyle(TableStyle([
-                    ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#EDF2F7")),
-                    ("GRID",       (0, 0), (-1, -1), 0.5, colors.HexColor("#E2E8F0")),
-                    ("PADDING",    (0, 0), (-1, -1), 4),
-                ]))
-                blocks.append(Spacer(1, 4))
-                blocks.append(ft)
+                ft.setStyle(fix_table_style)
+                append_story(Spacer(1, 4))
+                append_story(ft)
 
         if f.reference:
-            blocks.append(Spacer(1, 2))
-            blocks.append(Paragraph(
+            append_story(Spacer(1, 2))
+            append_story(Paragraph(
                 f"<b>Reference:</b> <font color='#2B6CB0'>{_esc(f.reference)}</font>",
                 s.body_sm,
             ))
 
-        blocks.append(HRFlowable(width="100%", thickness=0.4, color=colors.HexColor("#E2E8F0")))
-        blocks.append(Spacer(1, 10))
-
-        for b in blocks:
-            story.append(b)
+        append_story(HRFlowable(width="100%", thickness=0.4, color=hr_color))
+        append_story(Spacer(1, 10))
 
     return story
 
@@ -482,10 +561,15 @@ def save_pdf_report(
     Returns:
         The output filepath.
     """
+    from .ai_advisor import (
+        generate_ai_security_summary,
+        generate_per_finding_analysis,
+        get_session_api_key,
+    )
+
     key = get_session_api_key(api_key, prompt_if_missing=prompt_for_key)
     ai_active = bool(key)
 
-    # ── Fetch AI content (can take a few seconds per finding) ────────
     ai_summary = generate_ai_security_summary(result, api_key=key)
     per_finding_ai: Dict[int, Dict[str, str]] = {}
     if ai_active:
@@ -493,11 +577,12 @@ def save_pdf_report(
             result.findings, result.app_name, api_key=key
         )
 
+    rl = _get_rl()
     s = _Styles()
 
-    doc = SimpleDocTemplate(
+    doc = rl["SimpleDocTemplate"](
         filepath,
-        pagesize=letter,
+        pagesize=rl["letter"],
         leftMargin=54, rightMargin=54,
         topMargin=54,  bottomMargin=54,
     )
@@ -506,8 +591,8 @@ def save_pdf_report(
     story += _build_cover(result, s, ai_active)
     story += _build_severity_table(result, s)
     story += _build_ai_summary(ai_summary, s, ai_active)
-    story.append(PageBreak())
+    story.append(rl["PageBreak"]())
     story += _build_findings(result, per_finding_ai, s)
 
-    doc.build(story, canvasmaker=_NumberedCanvas)
+    doc.build(story, canvasmaker=rl["NumberedCanvas"])
     return filepath

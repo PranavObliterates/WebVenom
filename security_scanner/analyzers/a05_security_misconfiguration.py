@@ -7,6 +7,9 @@ WEAK_SECRETS = [
     "default", "admin", "test", "debug", "development",
     "super_secret", "mysecret", "flask-secret", "totally_not_secret",
 ]
+_WEAK_SECRETS_SET = frozenset(WEAK_SECRETS)
+_DJANGO_WEAK_PREFIXES = ("django-insecure", "test-", "dev-", "secret-")
+_DJANGO_WEAK_KEYWORDS = ("password", "dummy", "changeme")
 
 
 def check_flask_config(app) -> List[Finding]:
@@ -45,7 +48,7 @@ def check_flask_config(app) -> List[Finding]:
     secret_key = app.config.get("SECRET_KEY", "")
     if secret_key:
         if isinstance(secret_key, str):
-            if secret_key.lower() in WEAK_SECRETS or len(secret_key) < 16:
+            if len(secret_key) < 16 or secret_key.lower() in _WEAK_SECRETS_SET:
                 findings.append(Finding(
                     vuln_type=VulnerabilityType.HARDCODED_SECRET,
                     severity=Severity.HIGH,
@@ -85,12 +88,8 @@ def check_flask_config(app) -> List[Finding]:
         ))
 
     # Check 3: CSRF protection
-    has_csrf = False
-    if hasattr(app, 'extensions'):
-        for ext_name in app.extensions:
-            if "csrf" in ext_name.lower():
-                has_csrf = True
-                break
+    extensions = getattr(app, "extensions", None)
+    has_csrf = any("csrf" in ext_name.lower() for ext_name in extensions) if extensions else False
 
     if not has_csrf:
         findings.append(Finding(
@@ -114,7 +113,6 @@ def check_flask_config(app) -> List[Finding]:
         ))
 
     return findings
-
 
 
 def check_django_config(settings=None) -> List[Finding]:
@@ -157,11 +155,12 @@ def check_django_config(settings=None) -> List[Finding]:
     secret_key = getattr(settings, "SECRET_KEY", "")
     if secret_key:
         if isinstance(secret_key, str):
+            secret_lower = secret_key.lower()
             is_weak = (
-                secret_key.lower() in WEAK_SECRETS
-                or len(secret_key) < 25
-                or secret_key.lower().startswith(("django-insecure", "test-", "dev-", "secret-"))
-                or any(w in secret_key.lower() for w in ("password", "dummy", "changeme"))
+                len(secret_key) < 25
+                or secret_lower in _WEAK_SECRETS_SET
+                or secret_lower.startswith(_DJANGO_WEAK_PREFIXES)
+                or any(w in secret_lower for w in _DJANGO_WEAK_KEYWORDS)
             )
             if is_weak:
                 findings.append(Finding(
@@ -172,10 +171,10 @@ def check_django_config(settings=None) -> List[Finding]:
                     line=0,
                     code_snippet=f'SECRET_KEY = "{secret_key[:20]}..."',
                     explanation=(
-                        f"SECRET_KEY is weak or easily guessable. Django uses "
-                        f"this key to sign cookies, CSRF tokens, and password "
-                        f"reset tokens. An attacker who knows this key can "
-                        f"forge any of these."
+                        "SECRET_KEY is weak or easily guessable. Django uses "
+                        "this key to sign cookies, CSRF tokens, and password "
+                        "reset tokens. An attacker who knows this key can "
+                        "forge any of these."
                     ),
                     fix_recommendation="Use a long random secret key from environment variables.",
                     fix_before=f'SECRET_KEY = "{secret_key[:20]}..."',
@@ -198,9 +197,19 @@ def check_django_config(settings=None) -> List[Finding]:
             source="SAST",
         ))
 
-    # Check 3: CSRF middleware
-    middleware = getattr(settings, "MIDDLEWARE", [])
-    has_csrf = any("csrf" in m.lower() for m in middleware)
+    # Check 3 & 4: CSRF and Security middleware in a single pass
+    middleware = getattr(settings, "MIDDLEWARE", ())
+    has_csrf = False
+    has_security = False
+    for m in middleware:
+        ml = m.lower()
+        if not has_csrf and "csrf" in ml:
+            has_csrf = True
+        if not has_security and "security" in ml:
+            has_security = True
+        if has_csrf and has_security:
+            break
+
     if not has_csrf:
         findings.append(Finding(
             vuln_type=VulnerabilityType.CSRF_MISSING,
@@ -221,8 +230,6 @@ def check_django_config(settings=None) -> List[Finding]:
             source="SAST",
         ))
 
-    # Check 4: SecurityMiddleware
-    has_security = any("security" in m.lower() for m in middleware)
     if not has_security:
         findings.append(Finding(
             vuln_type=VulnerabilityType.MISSING_SECURITY_HEADER,
@@ -276,13 +283,13 @@ def check_fastapi_config(app) -> List[Finding]:
         ))
 
     # Check 2: CORS wildcard with credentials
-    for middleware in getattr(app, "user_middleware", []):
+    for middleware in getattr(app, "user_middleware", ()):
         cls = getattr(middleware, "cls", None)
         if cls and "CORSMiddleware" in getattr(cls, "__name__", ""):
             kwargs = getattr(middleware, "kwargs", {})
-            allow_origins = kwargs.get("allow_origins", [])
+            allow_origins = kwargs.get("allow_origins", ())
             allow_credentials = kwargs.get("allow_credentials", False)
-            if ("*" in allow_origins or allow_origins == ["*"]) and allow_credentials:
+            if allow_credentials and ("*" in allow_origins or allow_origins == ["*"]):
                 findings.append(Finding(
                     vuln_type=VulnerabilityType.CORS_MISCONFIGURATION,
                     severity=Severity.HIGH,
@@ -303,6 +310,3 @@ def check_fastapi_config(app) -> List[Finding]:
                 ))
 
     return findings
-
-
-

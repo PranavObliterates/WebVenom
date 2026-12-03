@@ -1,21 +1,9 @@
 """Command Line Interface for WebVenom."""
+import argparse
+import importlib
 import logging
 import os
 import sys
-import re
-import argparse
-import importlib.util
-import requests
-from security_scanner.core.scanner import scan_app
-from security_scanner.models.finding import Severity
-from security_scanner.reporting.console import print_report
-from security_scanner.reporting.json_report import save_json_report
-from security_scanner.reporting.html_report import save_html_report
-from security_scanner.reporting.pdf_report import save_pdf_report
-from security_scanner.reporting.sarif_report import save_sarif_report
-from security_scanner.dynamic.remote import ScopeError, scan_remote_url
-from security_scanner.analyzers.a06_vulnerable_components import scan_dependency_manifests, scan_osv_advisories
-from webvenom import __version__
 
 logger = logging.getLogger(__name__)
 
@@ -28,6 +16,51 @@ SEVERITY_ORDER = {
     "INFO": 0,
 }
 
+# Lazy symbol table preserves unittest.mock.patch targets (e.g. webvenom.cli.scan_remote_url)
+# while avoiding eager imports of heavy scan/reporting dependencies during --help or unused paths.
+_LAZY_IMPORTS = {
+    "requests": ("requests", None),
+    "scan_app": ("security_scanner.core.scanner", "scan_app"),
+    "Severity": ("security_scanner.models.finding", "Severity"),
+    "print_report": ("security_scanner.reporting.console", "print_report"),
+    "save_json_report": ("security_scanner.reporting.json_report", "save_json_report"),
+    "save_html_report": ("security_scanner.reporting.html_report", "save_html_report"),
+    "save_pdf_report": ("security_scanner.reporting.pdf_report", "save_pdf_report"),
+    "save_sarif_report": ("security_scanner.reporting.sarif_report", "save_sarif_report"),
+    "ScopeError": ("security_scanner.dynamic.remote", "ScopeError"),
+    "scan_remote_url": ("security_scanner.dynamic.remote", "scan_remote_url"),
+    "scan_dependency_manifests": ("security_scanner.analyzers.a06_vulnerable_components", "scan_dependency_manifests"),
+    "scan_osv_advisories": ("security_scanner.analyzers.a06_vulnerable_components", "scan_osv_advisories"),
+    "__version__": ("webvenom", "__version__"),
+}
+
+
+def _resolve(name: str):
+    existing = globals().get(name)
+    if existing is not None:
+        return existing
+    module_name, attr_name = _LAZY_IMPORTS[name]
+    mod = importlib.import_module(module_name)
+    value = mod if attr_name is None else getattr(mod, attr_name)
+    globals()[name] = value
+    return value
+
+
+def __getattr__(name: str):
+    if name in _LAZY_IMPORTS:
+        return _resolve(name)
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
+class _LazyVersionAction(argparse.Action):
+    def __init__(self, option_strings, dest=argparse.SUPPRESS, default=argparse.SUPPRESS, help="show program's version number and exit"):
+        super().__init__(option_strings=option_strings, dest=dest, default=default, nargs=0, help=help)
+
+    def __call__(self, parser, namespace, values, option_string=None):
+        version = _resolve("__version__")
+        parser._print_message(f"webvenom {version}\n", sys.stdout)
+        parser.exit()
+
 
 def load_cli_config(target: str = "") -> dict:
     """Load configuration from .webvenomrc, .pysecurerc, or pyproject.toml."""
@@ -37,7 +70,7 @@ def load_cli_config(target: str = "") -> dict:
         search_dirs.append(target_dir)
 
     for d in search_dirs:
-        for rc_name in [".webvenomrc", ".pysecurerc"]:
+        for rc_name in (".webvenomrc", ".pysecurerc"):
             rc_path = os.path.join(d, rc_name)
             if os.path.isfile(rc_path):
                 try:
@@ -46,7 +79,6 @@ def load_cli_config(target: str = "") -> dict:
                         return json.load(f)
                 except Exception:
                     logger.debug("Could not read config at %s", rc_path, exc_info=True)
-                    pass
 
         pyproj_path = os.path.join(d, "pyproject.toml")
         if os.path.isfile(pyproj_path):
@@ -62,7 +94,6 @@ def load_cli_config(target: str = "") -> dict:
                         return cfg
             except Exception:
                 logger.debug("Could not read settings from %s", pyproj_path, exc_info=True)
-                pass
     return {}
 
 
@@ -77,6 +108,9 @@ def load_app_from_path(app_target: str):
         - "path/to/manage.py" (initializes Django and gets WSGI application)
         - "my_module.wsgi:application"
     """
+    import importlib.util
+    import re
+
     cwd = os.getcwd()
     if cwd not in sys.path:
         sys.path.insert(0, cwd)
@@ -119,7 +153,7 @@ def load_app_from_path(app_target: str):
         app_dir = os.path.dirname(abs_path)
         parent_dir = os.path.dirname(app_dir)
         grandparent_dir = os.path.dirname(parent_dir)
-        for p in [app_dir, parent_dir, grandparent_dir]:
+        for p in (app_dir, parent_dir, grandparent_dir):
             if p and os.path.isdir(p) and p not in sys.path:
                 sys.path.insert(0, p)
 
@@ -200,6 +234,24 @@ def load_app_from_path(app_target: str):
         raise ImportError(f"Cannot load target '{app_target}': {e}")
 
 
+def _emit_optional_reports(result, args, *, print_sarif_msg: bool, prompt_for_pdf_key: bool) -> None:
+    if args.json:
+        _resolve("save_json_report")(result, args.json)
+    if args.html:
+        _resolve("save_html_report")(result, args.html)
+    if args.sarif:
+        _resolve("save_sarif_report")(result, args.sarif)
+        if print_sarif_msg:
+            print(f"   [*] GitHub Code Scanning report saved to: {args.sarif}")
+    if args.pdf:
+        pdf_kwargs = {"prompt_for_key": prompt_for_pdf_key}
+        if hasattr(args, "api_key"):
+            pdf_kwargs["api_key"] = args.api_key
+        _resolve("save_pdf_report")(result, args.pdf, **pdf_kwargs)
+        if print_sarif_msg:
+            print(f"   [*] PDF report saved to: {args.pdf}")
+
+
 def main(argv=None):
     if argv is None:
         argv = sys.argv[1:]
@@ -212,7 +264,7 @@ def main(argv=None):
         prog="webvenom",
         description="WebVenom (PySecure): Embedded SAST + DAST Security Scanner for Python Web Applications.",
     )
-    parser.add_argument("--version", action="version", version=f"webvenom {__version__}")
+    parser.add_argument("--version", action=_LazyVersionAction)
 
     subparsers = parser.add_subparsers(dest="command", help="Command to execute")
 
@@ -359,7 +411,8 @@ def main(argv=None):
         mode = "DAST + active canaries" if args.active_dast else ("DAST" if not args.static_only else "Static Only")
         print(f"[*] Starting WebVenom scan (SAST + {mode})...")
         try:
-            result = scan_app(
+            scan_app_fn = _resolve("scan_app")
+            result = scan_app_fn(
                 app,
                 dynamic=not args.static_only,
                 active_dast=args.active_dast,
@@ -377,47 +430,25 @@ def main(argv=None):
             print(f"[!] Scan failed: {e}", file=sys.stderr)
             sys.exit(1)
 
-        # Load file-based config defaults (.pysecurerc or pyproject.toml [tool.pysecure])
         cfg = load_cli_config(args.target)
 
-        # Apply config defaults if CLI arguments were not provided
         severity_filter = args.severity or cfg.get("severity")
         fail_on_threshold = args.fail_on or cfg.get("fail_on", "CRITICAL")
         ignore_rules = args.ignore or cfg.get("ignore", [])
         if isinstance(ignore_rules, list):
             ignore_rules = ",".join(ignore_rules)
 
-        # Filter findings by ignore list
         if ignore_rules:
             ignore_set = {x.strip().upper() for x in ignore_rules.split(",") if x.strip()}
             result.findings = [f for f in result.findings if f.vuln_type.value.upper() not in ignore_set]
 
-        # Filter findings by minimum severity
         if severity_filter:
             min_sev = SEVERITY_ORDER.get(str(severity_filter).upper(), 0)
             result.findings = [f for f in result.findings if SEVERITY_ORDER.get(f.severity.value, 0) >= min_sev]
 
-        # Print terminal output
-        print_report(result)
+        _resolve("print_report")(result)
+        _emit_optional_reports(result, args, print_sarif_msg=True, prompt_for_pdf_key=not args.no_ai_prompt)
 
-        # Optional outputs
-        if args.json:
-            save_json_report(result, args.json)
-        if args.html:
-            save_html_report(result, args.html)
-        if args.sarif:
-            save_sarif_report(result, args.sarif)
-            print(f"   [*] GitHub Code Scanning report saved to: {args.sarif}")
-        if args.pdf:
-            save_pdf_report(
-                result,
-                args.pdf,
-                api_key=args.api_key,
-                prompt_for_key=not args.no_ai_prompt
-            )
-            print(f"   [*] PDF report saved to: {args.pdf}")
-
-        # Exit code reflects findings based on --fail-on threshold (defaults to CRITICAL)
         threshold_val = SEVERITY_ORDER.get(str(fail_on_threshold).upper(), 4)
         has_violating_issues = any(
             SEVERITY_ORDER.get(f.severity.value, 0) >= threshold_val
@@ -432,8 +463,11 @@ def main(argv=None):
             parser.error("delay must be at least 0.1 seconds and timeout must be between 0 and 30 seconds.")
         if args.osv and not args.dependencies:
             parser.error("--osv requires --dependencies DIR.")
+
+        scope_error_cls = _resolve("ScopeError")
+        requests_mod = _resolve("requests")
         try:
-            result = scan_remote_url(
+            result = _resolve("scan_remote_url")(
                 args.url,
                 max_pages=args.max_pages,
                 max_depth=args.max_depth,
@@ -445,12 +479,12 @@ def main(argv=None):
                 browser=args.browser,
             )
             if args.dependencies:
-                result.findings.extend(scan_dependency_manifests(args.dependencies))
+                result.findings.extend(_resolve("scan_dependency_manifests")(args.dependencies))
                 if args.osv:
-                    osv_findings, osv_warnings = scan_osv_advisories(args.dependencies)
+                    osv_findings, osv_warnings = _resolve("scan_osv_advisories")(args.dependencies)
                     result.findings.extend(osv_findings)
                     result.warnings.extend(osv_warnings)
-        except (ScopeError, OSError, ValueError, requests.RequestException) as exc:
+        except (scope_error_cls, OSError, ValueError, requests_mod.RequestException) as exc:
             if args.debug:
                 logger.exception("Remote scan failed")
             print(f"[!] Remote scan failed: {exc}", file=sys.stderr)
@@ -460,16 +494,11 @@ def main(argv=None):
                 logger.exception("Remote scan failed unexpectedly")
             print(f"[!] Remote scan failed: {exc}", file=sys.stderr)
             sys.exit(2)
-        print_report(result)
-        if args.json:
-            save_json_report(result, args.json)
-        if args.html:
-            save_html_report(result, args.html)
-        if args.sarif:
-            save_sarif_report(result, args.sarif)
-        if args.pdf:
-            save_pdf_report(result, args.pdf, prompt_for_key=False)
-        sys.exit(1 if any(f.severity in (Severity.CRITICAL, Severity.HIGH) for f in result.findings) else 0)
+
+        _resolve("print_report")(result)
+        _emit_optional_reports(result, args, print_sarif_msg=False, prompt_for_pdf_key=False)
+        severity_cls = _resolve("Severity")
+        sys.exit(1 if any(f.severity in (severity_cls.CRITICAL, severity_cls.HIGH) for f in result.findings) else 0)
 
 
 if __name__ == "__main__":
