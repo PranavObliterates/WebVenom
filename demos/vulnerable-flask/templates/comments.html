@@ -10,7 +10,7 @@
   {% for c in comments %}
   <div style="margin:10px 0; border-bottom: 1px solid #333; padding-bottom:8px;">
     <strong>{{ c.author }}</strong>:
-    <!-- ❌ STORED XSS: body rendered as raw HTML -->
+    <!-- VULNERABLE STORED XSS: body rendered as raw HTML -->
     <span>{{ c.body | safe }}</span>
   </div>
   {% endfor %}

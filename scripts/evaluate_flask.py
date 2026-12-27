@@ -1,5 +1,5 @@
 """
-Evaluation Framework for the Python Security Scanner
+Evaluation Framework for WebVenom (Flask)
 
 Measures accuracy, precision, recall, F1 score and prints a confusion matrix.
 Run with: python -m scripts.evaluate_flask

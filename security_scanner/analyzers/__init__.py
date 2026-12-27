@@ -41,7 +41,7 @@ from .a05_security_misconfiguration import check_flask_config, check_django_conf
 from .a07_broken_authentication import JWTAnalyzer, analyze_parsed as _analyze_jwt
 from .a06_vulnerable_components import scan_dependency_manifests, scan_osv_advisories
 
-_SHARED_TAINT_MASK = _SINK_SQLI | _SINK_XSS | _SINK_CMDI | _SINK_SSRF | _SINK_REDIRECT
+_SHARED_TAINT_MASK = _SINK_SQLI | _SINK_XSS | _SINK_CMDI | _SINK_PATH | _SINK_SSRF | _SINK_REDIRECT
 
 
 def analyze_route(endpoint: str, file_path: str, source_code: str) -> List[Finding]:
@@ -69,7 +69,7 @@ def analyze_route(endpoint: str, file_path: str, source_code: str) -> List[Findi
     if mask & _SINK_CMDI:
         _analyze_cmdi(parsed, endpoint, file_path, findings, assign_taint)
     if mask & _SINK_PATH:
-        _analyze_path(parsed, endpoint, file_path, findings)
+        _analyze_path(parsed, endpoint, file_path, findings, assign_taint)
     if mask & _SINK_SSRF:
         _analyze_ssrf(parsed, endpoint, file_path, findings, assign_taint)
     if mask & _SINK_CRYPTO:

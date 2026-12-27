@@ -90,6 +90,16 @@ def test_remote_scanner_rejects_dns_hostnames():
         _validate_private_url("https://example.com/")
 
 
+def test_remote_scanner_rejects_ipv4_mapped_public_metadata_and_bad_port():
+    for bad in (
+        "http://[::ffff:8.8.8.8]/",
+        "http://[::ffff:169.254.169.254]/",
+        "http://127.0.0.1:99999/",
+    ):
+        with pytest.raises(ScopeError):
+            _validate_private_url(bad)
+
+
 def test_remote_active_probe_uses_non_executable_canary(local_http_server):
     result = scan_remote_url(
         local_http_server,
@@ -169,3 +179,49 @@ def test_env_backed_auth_workflow_runs_explicit_authorization_check(
         thread.join(timeout=2)
         server.server_close()
     assert any(f.rule_id == "PYSEC-AUTHZ-001" for f in result.findings)
+
+
+def test_authorization_check_respects_302_login_redirect_without_false_positive(
+    tmp_path, monkeypatch
+):
+    class RedirectAuthHandler(_DemoHandler):
+        def do_GET(self):
+            if urlparse(self.path).path == "/admin":
+                cookie = self.headers.get("Cookie", "")
+                if "auth=ok" in cookie:
+                    self.send_response(200)
+                    self.send_header("Content-Length", "2")
+                    self.end_headers()
+                    self.wfile.write(b"ok")
+                else:
+                    self.send_response(302)
+                    self.send_header("Location", "/login")
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                return
+            super().do_GET()
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), RedirectAuthHandler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    config = tmp_path / "auth_redirect.json"
+    config.write_text(
+        '{"login":{"method":"POST","path":"/login","form":{"username":{"env":"PYSECURE_TEST_USER"}}},'
+        '"authorization":[{"path":"/admin","unauthenticated_statuses":[302,401,403],'
+        '"authenticated_statuses":[200]}]}',
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("PYSECURE_TEST_USER", "demo-user")
+    try:
+        result = scan_remote_url(
+            f"http://127.0.0.1:{server.server_port}/",
+            max_pages=1,
+            max_requests=10,
+            delay=0.1,
+            auth_config_path=str(config),
+        )
+    finally:
+        server.shutdown()
+        thread.join(timeout=2)
+        server.server_close()
+    assert not any(f.rule_id == "PYSEC-AUTHZ-001" for f in result.findings)

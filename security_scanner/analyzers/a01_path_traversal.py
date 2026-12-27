@@ -1,15 +1,14 @@
 """Path Traversal detection via AST analysis — finds unsafe file opening and path usage."""
 import ast
-from typing import List, Set
+from typing import Dict, List, Optional
 from .base import (
     BaseAnalyzer,
+    TaintTracker,
     _ParsedSource,
     _SINK_PATH,
-    _TAG_ASSIGN,
     _TAG_CALL,
     extract_call_arg,
     extract_var_name,
-    is_node_tainted,
 )
 from ..models.finding import Finding, Severity, VulnerabilityType
 
@@ -20,7 +19,7 @@ FILE_ACCESS_ATTRS = {
     ("os", "open"), ("io", "open"),
     ("flask", "send_file"), ("flask", "send_from_directory"),
 }
-_PATH_KW_ARGS = frozenset(("file", "filename", "filepath", "path", "path_or_file"))
+_PATH_KW_ARGS = frozenset(("file", "filename", "filepath", "path", "path_or_file", "filename_or_fp"))
 
 
 def _make_finding(endpoint: str, file_path: str, line: int, code: str, func_name: str, variable: str) -> Finding:
@@ -49,6 +48,7 @@ def _make_finding(endpoint: str, file_path: str, line: int, code: str, func_name
         ),
         reference="https://owasp.org/www-community/attacks/Path_Traversal",
         source="SAST",
+        cwe="CWE-22",
     )
 
 
@@ -57,26 +57,17 @@ def analyze_parsed(
     endpoint: str,
     file_path: str,
     findings: List[Finding],
+    assign_taint: Optional[Dict[int, bool]] = None,
 ) -> None:
     """Run Path Traversal analysis against pre-extracted AST events."""
     if not (parsed.sink_mask & _SINK_PATH):
         return
 
-    tainted_paths: Set[str] = set()
-    can_taint = parsed.can_have_taint
-    for tag, node, _end_idx in parsed.events:
-        if tag == _TAG_ASSIGN:
-            if not can_taint and not tainted_paths:
-                continue
-            val = node.value
-            if type(val) is ast.Call and "secure_filename" in extract_var_name(val.func):
-                continue
-            if is_node_tainted(parsed, val, tainted_paths):
-                for target in node.targets:
-                    var_name = extract_var_name(target)
-                    if var_name:
-                        tainted_paths.add(var_name)
-        elif tag == _TAG_CALL:
+    tracker = TaintTracker(parsed, assign_taint)
+    for i, (tag, node, _end_idx, extra) in enumerate(parsed.events):
+        if tracker.handle_event(i, tag, node, extra):
+            continue
+        if tag == _TAG_CALL:
             fn = node.func
             ft = type(fn)
             func_name = ""
@@ -97,7 +88,7 @@ def analyze_parsed(
                 if path_arg is not None:
                     if type(path_arg) is ast.Call and "secure_filename" in extract_var_name(path_arg.func):
                         continue
-                    if is_node_tainted(parsed, path_arg, tainted_paths):
+                    if tracker.is_tainted(path_arg):
                         var_name = extract_var_name(path_arg) or "input"
                         findings.append(_make_finding(
                             endpoint, file_path, node.lineno, parsed.get_line_text(node.lineno), func_name, var_name

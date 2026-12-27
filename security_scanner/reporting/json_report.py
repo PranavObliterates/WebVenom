@@ -9,7 +9,7 @@ def generate_json_report(result: ScanResult) -> str:
     """Convert scan results to a JSON string."""
     findings_list = []
     append_finding = findings_list.append
-    critical = high = medium = low = 0
+    critical = high = medium = low = info = 0
 
     for finding in result.findings:
         sev = finding.severity
@@ -21,11 +21,14 @@ def generate_json_report(result: ScanResult) -> str:
             medium += 1
         elif sev is Severity.LOW:
             low += 1
+        elif sev is Severity.INFO:
+            info += 1
 
         vuln_val = finding.vuln_type.value
         append_finding({
             "type": vuln_val,
             "severity": sev.value,
+            "confidence": finding.confidence,
             "source": finding.source,
             "endpoint": finding.endpoint,
             "file": finding.file,
@@ -56,6 +59,7 @@ def generate_json_report(result: ScanResult) -> str:
             "high": high,
             "medium": medium,
             "low": low,
+            "info": info,
         },
         "findings": findings_list,
     }

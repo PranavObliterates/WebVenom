@@ -4,15 +4,9 @@ FastAPI Evaluation Framework for WebVenom
 Measures accuracy, precision, recall, F1 score and prints confusion matrices for FastAPI SAST, DAST, and Config.
 Run with: python -m scripts.evaluate_fastapi
 """
-import sqlite3
-import sys
 from fastapi import FastAPI
 from starlette.middleware.cors import CORSMiddleware
-from starlette.responses import HTMLResponse
-from starlette.testclient import TestClient
 
-from security_scanner.core.scanner import scan_app
-from security_scanner.core.route_discovery import discover_fastapi_routes
 from security_scanner.analyzers.a05_security_misconfiguration import check_fastapi_config
 from security_scanner.analyzers.a03_sql_injection import SQLInjectionAnalyzer
 from security_scanner.analyzers.a03_cross_site_scripting import XSSAnalyzer

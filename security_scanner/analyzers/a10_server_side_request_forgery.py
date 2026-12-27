@@ -3,14 +3,14 @@ import ast
 from typing import Dict, List, Optional, Set
 from .base import (
     BaseAnalyzer,
+    TaintTracker,
     _ParsedSource,
     _SINK_SSRF,
-    _TAG_ASSIGN,
     _TAG_CALL,
+    _TAG_IMPORT,
+    _TAG_IMPORTFROM,
     extract_call_arg,
     extract_var_name,
-    is_node_tainted,
-    track_tainted_assign,
 )
 from ..models.finding import Finding, Severity, VulnerabilityType
 
@@ -33,7 +33,7 @@ HTTP_CALLS = {
     ("urllib", "request"),
     ("urllib.request", "urlopen"),
 }
-_SSRF_KW_ARGS = frozenset(("url", "req", "target"))
+_SSRF_KW_ARGS = frozenset(("url", "req", "target", "uri"))
 
 
 def _make_finding(endpoint: str, file_path: str, line: int, code: str, func_name: str, variable: str) -> Finding:
@@ -63,7 +63,19 @@ def _make_finding(endpoint: str, file_path: str, line: int, code: str, func_name
         ),
         reference="https://owasp.org/Top10/A10_2021-Server-Side_Request_Forgery_%28SSRF%29/",
         source="SAST",
+        cwe="CWE-918",
     )
+
+
+def _extract_ssrf_url_arg(node: ast.Call, method_name: str) -> Optional[ast.AST]:
+    """Extract target URL AST node, accounting for client.request(method, url, ...)."""
+    if method_name == "request":
+        for kw in node.keywords:
+            if kw.arg in _SSRF_KW_ARGS:
+                return kw.value
+        if len(node.args) >= 2:
+            return node.args[1]
+    return extract_call_arg(node, _SSRF_KW_ARGS, allow_none_kw=True)
 
 
 def analyze_parsed(
@@ -77,40 +89,63 @@ def analyze_parsed(
     if not (parsed.sink_mask & _SINK_SSRF):
         return
 
-    tainted_urls: Set[str] = set()
-    for i, (tag, node, _end_idx) in enumerate(parsed.events):
-        if tag == _TAG_ASSIGN:
-            track_tainted_assign(parsed, i, node, tainted_urls, assign_taint)
+    tracker = TaintTracker(parsed, assign_taint)
+    client_modules: Set[str] = set(HTTP_CLIENT_MODULES)
+    urlopen_funcs: Set[str] = {"urlopen"}
+
+    for i, (tag, node, _end_idx, extra) in enumerate(parsed.events):
+        if tracker.handle_event(i, tag, node, extra):
+            continue
+        if tag == _TAG_IMPORT:
+            for alias in node.names:
+                if alias.name in ("requests", "httpx", "urllib", "urllib.request", "urllib3", "aiohttp"):
+                    client_modules.add((alias.asname or alias.name).lower())
+        elif tag == _TAG_IMPORTFROM:
+            if node.module == "urllib.request":
+                for alias in node.names:
+                    if alias.name == "urlopen":
+                        urlopen_funcs.add(alias.asname or alias.name)
+            elif node.module == "urllib":
+                for alias in node.names:
+                    if alias.name == "request":
+                        client_modules.add((alias.asname or alias.name).lower())
         elif tag == _TAG_CALL:
             fn = node.func
             ft = type(fn)
             func_name = ""
+            method_name = ""
             is_http_call = False
 
             if ft is ast.Attribute:
                 fvt = type(fn.value)
+                attr = fn.attr.lower()
                 if fvt is ast.Name:
                     pair = (fn.value.id, fn.attr)
                     caller = fn.value.id.lower()
-                    attr = fn.attr.lower()
-                    if pair in HTTP_CALLS or (caller in HTTP_CLIENT_MODULES and attr in HTTP_METHODS):
+                    if pair in HTTP_CALLS or (caller in client_modules and attr in HTTP_METHODS):
                         func_name = f"{fn.value.id}.{fn.attr}"
+                        method_name = attr
                         is_http_call = True
                     elif attr == "urlopen":
                         func_name = f"{fn.value.id}.{fn.attr}"
+                        method_name = attr
                         is_http_call = True
                 elif fvt is ast.Attribute:
                     full_attr = extract_var_name(fn)
-                    if fn.attr == "urlopen" or "urllib" in full_attr:
+                    if fn.attr == "urlopen" or "urllib" in full_attr or (
+                        full_attr.split(".", 1)[0].lower() in client_modules and attr in HTTP_METHODS
+                    ):
                         func_name = full_attr or fn.attr
+                        method_name = attr
                         is_http_call = True
-            elif ft is ast.Name and fn.id == "urlopen":
-                func_name = "urlopen"
+            elif ft is ast.Name and fn.id in urlopen_funcs:
+                func_name = fn.id
+                method_name = "urlopen"
                 is_http_call = True
 
             if is_http_call:
-                url_arg = extract_call_arg(node, _SSRF_KW_ARGS, allow_none_kw=True)
-                if url_arg is not None and is_node_tainted(parsed, url_arg, tainted_urls):
+                url_arg = _extract_ssrf_url_arg(node, method_name)
+                if url_arg is not None and tracker.is_tainted(url_arg):
                     var_name = extract_var_name(url_arg) or "url"
                     findings.append(_make_finding(
                         endpoint, file_path, node.lineno, parsed.get_line_text(node.lineno), func_name, var_name

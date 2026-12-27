@@ -1,7 +1,6 @@
 """Data model for a single security finding."""
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from enum import Enum
-from typing import Optional
 
 
 class Severity(Enum):

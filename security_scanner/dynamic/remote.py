@@ -112,7 +112,10 @@ def _validate_parsed_private_url(parsed) -> Tuple[str, str, int]:
     if parsed.username or parsed.password:
         raise ScopeError("Credentials in target URLs are not permitted.")
     host = parsed.hostname.rstrip(".").lower()
-    port = parsed.port or (443 if parsed.scheme == "https" else 80)
+    try:
+        port = parsed.port or (443 if parsed.scheme == "https" else 80)
+    except ValueError as exc:
+        raise ScopeError(f"Invalid target URL port: {exc}") from exc
     try:
         addresses = {ipaddress.ip_address(host)}
     except ValueError:
@@ -125,13 +128,19 @@ def _validate_parsed_private_url(parsed) -> Tuple[str, str, int]:
             }
         except OSError as exc:
             raise ScopeError(f"Could not resolve target host: {exc}") from exc
-    if not addresses or any(
-        not (address.is_loopback or address.is_private)
-        or address.is_link_local
-        or address.is_multicast
-        or address.is_unspecified
-        for address in addresses
-    ):
+    for raw_addr in addresses:
+        mapped = getattr(raw_addr, "ipv4_mapped", None)
+        address = mapped if mapped is not None else raw_addr
+        if (
+            not (address.is_loopback or address.is_private)
+            or address.is_link_local
+            or address.is_multicast
+            or address.is_unspecified
+            or address.is_reserved
+            or address.is_global
+        ):
+            raise ScopeError("Remote scanning is restricted to localhost/private IP targets.")
+    if not addresses:
         raise ScopeError("Remote scanning is restricted to localhost/private IP targets.")
     return parsed.scheme, host, port
 
@@ -335,6 +344,7 @@ def _request_limited(
     last_request: List[float],
     request_limit: int = MAX_REDIRECTS + 1,
     base_origin: Optional[Tuple[str, str, int]] = None,
+    follow_redirects: bool = True,
 ) -> Tuple[Optional[requests.Response], Optional[str], int]:
     current_url = url
     requests_used = 0
@@ -370,7 +380,7 @@ def _request_limited(
                 time.monotonic() - request_started,
             )
 
-        if response.is_redirect:
+        if response.is_redirect and follow_redirects:
             location = response.headers.get("Location")
             response.close()
             if not location:
@@ -467,10 +477,16 @@ def scan_remote_url(
             if url in visited:
                 continue
             visited.add(url)
-            response, warning, used = _request_limited(
-                anonymous, url, timeout, delay, last_request, max_requests - requests_made,
-                base_origin=origin,
-            )
+            try:
+                response, warning, used = _request_limited(
+                    anonymous, url, timeout, delay, last_request, max_requests - requests_made,
+                    base_origin=origin,
+                )
+            except req.RequestException as exc:
+                if url == root:
+                    raise
+                result.warnings.append(f"{url}: Request failed ({exc})")
+                continue
             requests_made += used
             result.routes_tested += 1
             if warning:
@@ -480,8 +496,14 @@ def scan_remote_url(
                 continue
 
             headers = response.headers
+            cookie_headers = headers
+            raw_headers = getattr(getattr(response, "raw", None), "headers", None)
+            if raw_headers is not None and hasattr(raw_headers, "getlist"):
+                raw_cookies = raw_headers.getlist("Set-Cookie")
+                if raw_cookies:
+                    cookie_headers = {"Set-Cookie": raw_cookies}
             findings.extend(check_security_headers(headers, url))
-            findings.extend(check_cookie_security(headers, url))
+            findings.extend(check_cookie_security(cookie_headers, url))
             findings.extend(check_response_hardening(headers, url))
 
             encoding = response.encoding or "utf-8"
@@ -543,7 +565,8 @@ def scan_remote_url(
                                 break
 
                 if active and requests_made < max_requests:
-                    canary_url = url + ("&" if "?" in url else "?") + "pysecure_probe=" + CANARY
+                    sep = "" if url.endswith(("?", "&")) else ("&" if "?" in url else "?")
+                    canary_url = url + sep + "pysecure_probe=" + CANARY
                     canary_response, canary_warning, used = _request_limited(
                         anonymous, canary_url, timeout, delay, last_request,
                         max_requests - requests_made,
@@ -569,7 +592,7 @@ def scan_remote_url(
         result.forms_discovered = forms
 
         anonymous.cookies.clear()
-        _run_authorization_checks(
+        requests_made += _run_authorization_checks(
             target_url, auth_config, authenticated, timeout, delay, last_request,
             max_requests - requests_made, findings, result,
             anonymous=anonymous, base_origin=origin,
@@ -611,24 +634,25 @@ def _run_authorization_checks(
     result: ScanResult,
     anonymous: Optional[requests.Session] = None,
     base_origin: Optional[Tuple[str, str, int]] = None,
-) -> None:
+) -> int:
     rules = config.get("authorization", [])
     if not rules:
-        return
+        return 0
     if authenticated is None:
         result.warnings.append("Authorization rules configured but no authenticated login workflow was provided.")
-        return
+        return 0
 
     owns_anon = anonymous is None
     if anonymous is None:
         anonymous = _get_requests().Session()
         anonymous.trust_env = False
 
+    requests_used = 0
     try:
         for rule in rules:
             if budget <= 0:
                 result.warnings.append("Authorization checks stopped at the request budget.")
-                return
+                return requests_used
             path = str(rule.get("path", ""))
             url = _safe_join(base_url, path, base_origin=base_origin)
             if not url:
@@ -636,17 +660,22 @@ def _run_authorization_checks(
                 continue
             blocked = set(rule.get("unauthenticated_statuses", [401, 403, 302]))
             expected = set(rule.get("authenticated_statuses", [200]))
+            anonymous.cookies.clear()
             anon_response, warning, used = _request_limited(
-                anonymous, url, timeout, delay, last_request, budget, base_origin=base_origin
+                anonymous, url, timeout, delay, last_request, budget,
+                base_origin=base_origin, follow_redirects=False,
             )
             budget -= used
+            requests_used += used
             if warning or anon_response is None:
                 result.warnings.append(f"Authorization check failed for {path}: {warning}")
                 continue
             auth_response, warning, used = _request_limited(
-                authenticated, url, timeout, delay, last_request, budget, base_origin=base_origin
+                authenticated, url, timeout, delay, last_request, budget,
+                base_origin=base_origin, follow_redirects=False,
             )
             budget -= used
+            requests_used += used
             if warning or auth_response is None:
                 result.warnings.append(f"Authenticated authorization check failed for {path}: {warning}")
                 continue
@@ -662,6 +691,7 @@ def _run_authorization_checks(
                     f"anonymous={anon_response.status_code}, authenticated={auth_response.status_code}",
                     "Enforce authorization on the server for this resource and verify the user's role before returning data.",
                 ))
+        return requests_used
     finally:
         if owns_anon:
             anonymous.close()
@@ -759,7 +789,7 @@ def _run_browser_crawl(
             page.route("**/*", restrict_route)
             root_probe = root + ("&" if "?" in root else "?") + "pysecure_browser=" + CANARY
             page.goto(root_probe, wait_until="domcontentloaded", timeout=int(timeout * 1000))
-            visited.add(root)
+            visited.add(urlunparse((*urlparse(root)[:4], "", "")))
             seen_forms = {
                 (form.get("page"), form.get("action"), form.get("method"), tuple(form.get("fields", [])))
                 for form in result.forms_discovered

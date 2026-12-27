@@ -1,7 +1,7 @@
-"""Generate HTML report from scan results."""
+"""Generate static HTML report from scan results."""
 import html as _html_stdlib
 from datetime import datetime
-from typing import List
+from typing import List, Optional
 from ..models.scan_result import ScanResult
 
 SEVERITY_COLORS = {
@@ -13,68 +13,272 @@ SEVERITY_COLORS = {
 }
 
 _SEVERITY_STYLE = {
-    "CRITICAL": ("#dc3545", "critical"),
-    "HIGH": ("#fd7e14", "high"),
-    "MEDIUM": ("#ffc107", "medium"),
-    "LOW": ("#17a2b8", "low"),
-    "INFO": ("#6c757d", "info"),
+    sev: (color, sev.lower()) for sev, color in SEVERITY_COLORS.items()
 }
 
-_CSS = """    <style>
-        * { margin: 0; padding: 0; box-sizing: border-box; }
-        body {
-            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-            background: #f5f5f5;
-            color: #333;
-            line-height: 1.6;
-        }
-        .container { max-width: 900px; margin: 0 auto; padding: 20px; }
-        .header {
-            background: linear-gradient(135deg, #1a1a2e, #16213e);
-            color: #fff;
-            padding: 30px;
-            border-radius: 12px;
-            margin-bottom: 20px;
-        }
-        .header h1 { font-size: 1.5em; margin-bottom: 12px; }
-        .stats {
-            display: flex;
-            gap: 20px;
-            margin-top: 12px;
-        }
-        .stat {
-            background: rgba(255,255,255,0.1);
-            padding: 8px 16px;
-            border-radius: 8px;
-        }
-        .summary-bar {
-            display: flex;
-            gap: 10px;
-            margin: 16px 0;
-            flex-wrap: wrap;
-        }
-        .summary-badge {
-            padding: 6px 16px;
-            border-radius: 20px;
-            color: #fff;
-            font-weight: bold;
-            font-size: 0.9em;
-        }
-        code {
-            background: #e9ecef;
-            padding: 2px 6px;
+_MONO_FONT = 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace'
+
+_CSS = f"""    <style>
+        *, *::before, *::after {{ box-sizing: border-box; margin: 0; padding: 0; }}
+        body {{
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+            background: #f6f8fa;
+            color: #1f2328;
+            font-size: 14px;
+            line-height: 1.5;
+        }}
+        .container {{
+            max-width: 960px;
+            margin: 0 auto;
+            padding: 24px 20px 40px;
+        }}
+        .header {{
+            background: #ffffff;
+            border: 1px solid #d0d7de;
+            border-top: 3px solid #1f2328;
             border-radius: 3px;
-            font-size: 0.9em;
-            word-break: break-all;
-        }
+            padding: 18px 20px;
+            margin-bottom: 16px;
+        }}
+        .eyebrow {{
+            font-family: {_MONO_FONT};
+            font-size: 11px;
+            font-weight: 600;
+            letter-spacing: 0.06em;
+            color: #57606a;
+            margin-bottom: 4px;
+        }}
+        .header h1 {{
+            font-size: 20px;
+            font-weight: 600;
+            color: #1f2328;
+            margin-bottom: 12px;
+        }}
+        .stats {{
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+            gap: 8px;
+        }}
+        .stat {{
+            background: #f6f8fa;
+            border: 1px solid #d0d7de;
+            border-radius: 2px;
+            padding: 7px 10px;
+        }}
+        .stat-label {{
+            display: block;
+            font-size: 11px;
+            text-transform: uppercase;
+            letter-spacing: 0.04em;
+            color: #57606a;
+        }}
+        .stat-value {{
+            font-family: {_MONO_FONT};
+            font-size: 13px;
+            font-weight: 600;
+            color: #1f2328;
+        }}
+        .summary-bar {{
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            margin: 14px 0 18px;
+        }}
+        .summary-badge {{
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 5px 11px;
+            border: 1px solid #d0d7de;
+            border-radius: 3px;
+            background: #ffffff;
+            color: #1f2328;
+            font-family: {_MONO_FONT};
+            font-size: 12px;
+            font-weight: 600;
+            cursor: pointer;
+        }}
+        .summary-badge:hover {{
+            background: #f3f4f6;
+            border-color: #8c959f;
+        }}
+        .summary-badge.active {{
+            background: #1f2328;
+            color: #ffffff;
+            border-color: #1f2328;
+        }}
+        .swatch {{
+            display: inline-block;
+            width: 8px;
+            height: 8px;
+            border-radius: 1px;
+        }}
+        .notice {{
+            background: #ffffff;
+            border: 1px solid #d0d7de;
+            border-radius: 3px;
+            padding: 12px 16px;
+            margin-bottom: 14px;
+            font-size: 13px;
+        }}
+        .notice-warn {{ border-left: 4px solid #bf8700; }}
+        .notice-info {{ border-left: 4px solid #0969da; }}
+        .notice h2, .notice-title {{
+            font-size: 13px;
+            font-weight: 600;
+            margin-bottom: 6px;
+            color: #1f2328;
+        }}
+        .notice ul {{ padding-left: 18px; }}
+        .notice li {{ margin: 3px 0; }}
+        .finding {{
+            background: #ffffff;
+            border: 1px solid #d0d7de;
+            border-left: 4px solid {SEVERITY_COLORS["INFO"]};
+            border-radius: 3px;
+            padding: 14px 16px;
+            margin-bottom: 10px;
+        }}
+        .finding.critical {{ border-left-color: {SEVERITY_COLORS["CRITICAL"]}; }}
+        .finding.high {{ border-left-color: {SEVERITY_COLORS["HIGH"]}; }}
+        .finding.medium {{ border-left-color: {SEVERITY_COLORS["MEDIUM"]}; }}
+        .finding.low {{ border-left-color: {SEVERITY_COLORS["LOW"]}; }}
+        .finding.info {{ border-left-color: {SEVERITY_COLORS["INFO"]}; }}
+        .finding-head {{
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            margin-bottom: 8px;
+        }}
+        .sev-badge {{
+            display: inline-block;
+            padding: 2px 7px;
+            border-radius: 2px;
+            font-family: {_MONO_FONT};
+            font-size: 11px;
+            font-weight: 700;
+            letter-spacing: 0.03em;
+            color: #ffffff;
+            background: {SEVERITY_COLORS["INFO"]};
+        }}
+        .sev-critical {{ background: {SEVERITY_COLORS["CRITICAL"]}; }}
+        .sev-high {{ background: {SEVERITY_COLORS["HIGH"]}; }}
+        .sev-medium {{ background: {SEVERITY_COLORS["MEDIUM"]}; color: #1f2328; }}
+        .sev-low {{ background: {SEVERITY_COLORS["LOW"]}; }}
+        .sev-info {{ background: {SEVERITY_COLORS["INFO"]}; }}
+        .src-badge {{
+            display: inline-block;
+            padding: 1px 6px;
+            border: 1px solid #d0d7de;
+            border-radius: 2px;
+            background: #f6f8fa;
+            color: #24292f;
+            font-family: {_MONO_FONT};
+            font-size: 11px;
+            font-weight: 600;
+        }}
+        .finding-num {{
+            margin-left: auto;
+            font-family: {_MONO_FONT};
+            font-size: 12px;
+            color: #57606a;
+        }}
+        .finding-title {{
+            font-size: 15px;
+            font-weight: 600;
+            color: #1f2328;
+            margin-bottom: 6px;
+        }}
+        .finding-meta {{
+            display: flex;
+            flex-wrap: wrap;
+            gap: 6px 16px;
+            font-size: 12px;
+            color: #57606a;
+            margin-bottom: 8px;
+        }}
+        code {{
+            font-family: {_MONO_FONT};
+            background: #eff1f3;
+            padding: 1px 5px;
+            border-radius: 2px;
+            font-size: 12px;
+            word-break: break-word;
+        }}
+        pre.snippet {{
+            background: #f6f8fa;
+            border: 1px solid #d0d7de;
+            border-radius: 2px;
+            padding: 8px 10px;
+            margin: 8px 0;
+            overflow-x: auto;
+            white-space: pre-wrap;
+            word-break: break-word;
+        }}
+        pre.snippet code {{
+            background: transparent;
+            padding: 0;
+            font-size: 12px;
+            color: #1f2328;
+        }}
+        .detail {{
+            margin: 4px 0;
+            font-size: 13px;
+            color: #24292f;
+        }}
+        .diff-block {{
+            margin-top: 8px;
+            border: 1px solid #d0d7de;
+            border-radius: 2px;
+            overflow: hidden;
+        }}
+        .diff-row {{
+            padding: 6px 10px;
+            font-size: 12px;
+        }}
+        .diff-before {{
+            background: #fff8f8;
+            border-left: 3px solid #cf222e;
+            border-bottom: 1px solid #eaeef2;
+        }}
+        .diff-after {{
+            background: #f6fffa;
+            border-left: 3px solid #1a7f37;
+        }}
+        .diff-before code, .diff-after code {{
+            background: transparent;
+            padding: 0;
+        }}
+        .ref {{
+            margin-top: 8px;
+            font-size: 12px;
+            color: #57606a;
+        }}
+        .ref a {{
+            color: #0969da;
+            text-decoration: none;
+        }}
+        .ref a:hover {{ text-decoration: underline; }}
+        .empty-state {{
+            background: #ffffff;
+            border: 1px solid #d0d7de;
+            border-left: 4px solid #1a7f37;
+            border-radius: 3px;
+            padding: 20px;
+            font-size: 14px;
+            font-weight: 500;
+            color: #1f2328;
+        }}
     </style>"""
 
 _SCRIPT_FOOTER = """    </div>
     <script>
         function filterSeverity(sev) {
             document.querySelectorAll('.summary-badge').forEach(b => b.classList.remove('active'));
-            document.getElementById('btn-' + sev).classList.add('active');
-
+            const activeBtn = document.getElementById('btn-' + sev);
+            if (activeBtn) {
+                activeBtn.classList.add('active');
+            }
             const findings = document.querySelectorAll('.finding');
             findings.forEach(f => {
                 if (sev === 'all' || f.classList.contains(sev)) {
@@ -89,23 +293,24 @@ _SCRIPT_FOOTER = """    </div>
 </html>"""
 
 
-def _escape(text: str) -> str:
+def _escape(text: Optional[str]) -> str:
     """Escape HTML special characters using C-backed stdlib html.escape."""
-    return _html_stdlib.escape(text, quote=True)
+    if text is None:
+        return ""
+    return _html_stdlib.escape(str(text), quote=True)
 
 
 def _build_html_parts(result: ScanResult) -> List[str]:
     """Build HTML report fragments in a single pass over findings.
 
-    Using ASCII HTML numeric entities for icons keeps PEP 393 strings in
-    compact 1-byte ASCII (4x smaller than UCS-4 emoji strings in RAM), and
-    joining fragments once eliminates O(N^2) concatenation overhead.
+    Using pure-ASCII template literals keeps PEP 393 strings in compact 1-byte
+    encoding, and joining fragments once eliminates O(N^2) concatenation overhead.
     """
-    esc = _html_stdlib.escape
+    esc = _escape
 
     finding_parts: List[str] = []
     append_part = finding_parts.append
-    critical_count = high_count = medium_count = low_count = 0
+    critical_count = high_count = medium_count = low_count = info_count = 0
 
     for i, finding in enumerate(result.findings, 1):
         sev_val = finding.severity.value
@@ -117,56 +322,61 @@ def _build_html_parts(result: ScanResult) -> List[str]:
             medium_count += 1
         elif sev_val == "LOW":
             low_count += 1
+        elif sev_val == "INFO":
+            info_count += 1
 
-        color, sev_lower = _SEVERITY_STYLE.get(sev_val, ("#6c757d", sev_val.lower()))
+        _, sev_lower = _SEVERITY_STYLE.get(sev_val, (SEVERITY_COLORS["INFO"], sev_val.lower()))
+        sev_class = sev_lower if sev_lower in ("critical", "high", "medium", "low", "info") else "info"
         vuln_val = finding.vuln_type.value
 
         fix_html = ""
         if finding.fix_before and finding.fix_after:
             fix_html = (
-                '\n            <div style="margin-top:8px;">\n'
-                '                <div style="background:#fff0f0;padding:8px;border-radius:4px;margin:4px 0;">\n'
-                f'                    <strong>Before:</strong> <code>{esc(finding.fix_before)}</code>\n'
-                '                </div>\n'
-                '                <div style="background:#f0fff0;padding:8px;border-radius:4px;margin:4px 0;">\n'
-                f'                    <strong>After:</strong> <code>{esc(finding.fix_after)}</code>\n'
-                '                </div>\n'
-                '            </div>'
+                '\n            <div class="diff-block">'
+                '\n                <div class="diff-row diff-before">'
+                f'<strong>Before:</strong> <code>{esc(finding.fix_before)}</code>'
+                '</div>'
+                '\n                <div class="diff-row diff-after">'
+                f'<strong>After:</strong> <code>{esc(finding.fix_after)}</code>'
+                '</div>'
+                '\n            </div>'
             )
 
-        ref_html = (
-            f'\n            <p>&#x1F4D6; <a href="{finding.reference}" target="_blank">OWASP Reference</a></p>'
-            if finding.reference else ""
+        ref_html = ""
+        if finding.reference:
+            ref_str = str(finding.reference).strip()
+            ref_escaped = esc(ref_str)
+            if ref_str.startswith(("http://", "https://")):
+                ref_html = (
+                    f'\n            <p class="ref"><strong>Reference:</strong> '
+                    f'<a href="{ref_escaped}" target="_blank" rel="noopener noreferrer">{ref_escaped}</a></p>'
+                )
+            else:
+                ref_html = f'\n            <p class="ref"><strong>Reference:</strong> {ref_escaped}</p>'
+
+        source_html = (
+            f'\n                <span class="src-badge">{esc(finding.source)}</span>'
+            if finding.source else ""
         )
-        line_str = f" (line {finding.line})" if finding.line > 0 else ""
+        line_str = f":{finding.line}" if finding.line > 0 else ""
 
         append_part(
-            f'\n        <div class="finding {sev_lower}" style="border:1px solid #e0e0e0;border-left:4px solid {color};'
-            '\n                    border-radius:8px;padding:16px;margin:12px 0;'
-            '\n                    background:#fff;box-shadow:0 1px 3px rgba(0,0,0,0.1);">'
-            '\n            <div style="display:flex;align-items:center;margin-bottom:8px;">'
-            f'\n                <span style="background:{color};color:#fff;padding:4px 12px;'
-            '\n                             border-radius:4px;font-weight:bold;font-size:0.85em;">'
-            f'\n                    {sev_val}'
-            '\n                </span>'
-            '\n                <span style="background:#28a745;color:#fff;padding:2px 8px;'
-            f'border-radius:4px;font-size:0.75em;margin-left:8px;">{finding.source}</span>'
-            f'\n                <span style="margin-left:auto;color:#888;">#{i}</span>'
+            f'\n        <div class="finding {sev_class}">'
+            '\n            <div class="finding-head">'
+            f'\n                <span class="sev-badge sev-{sev_class}">{esc(sev_val)}</span>'
+            f'{source_html}'
+            f'\n                <span class="finding-num">#{i}</span>'
             '\n            </div>'
-            f'\n            <h3 style="margin:8px 0 4px 0;color:#333;">{vuln_val}</h3>'
-            '\n            <p style="color:#666;margin:4px 0;">'
-            f'\n                &#x1F9ED; <strong>Rule:</strong> {esc(finding.rule_id or vuln_val)}'
-            f'\n                &middot; <strong>Status:</strong> {esc(finding.status)}'
-            f"\n                &middot; <strong>CWE:</strong> {esc(finding.cwe or 'n/a')}"
-            f'\n                &#x1F4CD; <strong>{finding.endpoint}</strong>{line_str}'
-            f'\n                &rarr; {finding.file}'
-            '\n            </p>'
-            '\n            <div style="background:#f8f9fa;padding:8px 12px;border-radius:4px;'
-            '\n                        font-family:monospace;font-size:0.9em;margin:8px 0;">'
-            f'\n                {esc(finding.code_snippet)}'
+            f'\n            <h3 class="finding-title">{esc(vuln_val)}</h3>'
+            '\n            <div class="finding-meta">'
+            f'\n                <span><strong>Rule:</strong> <code>{esc(finding.rule_id or vuln_val)}</code></span>'
+            f'\n                <span><strong>Status:</strong> {esc(finding.status)}</span>'
+            f'\n                <span><strong>CWE:</strong> {esc(finding.cwe or "n/a")}</span>'
+            f'\n                <span><strong>Location:</strong> <code>{esc(finding.endpoint)}{line_str}</code> &rarr; <code>{esc(finding.file)}</code></span>'
             '\n            </div>'
-            f'\n            <p><strong>&#x26A0;&#xFE0F; Why:</strong> {esc(finding.explanation)}</p>'
-            f'\n            <p><strong>&#x2705; Fix:</strong> {esc(finding.fix_recommendation)}</p>'
+            f'\n            <pre class="snippet"><code>{esc(finding.code_snippet)}</code></pre>'
+            f'\n            <p class="detail"><strong>Why:</strong> {esc(finding.explanation)}</p>'
+            f'\n            <p class="detail"><strong>Fix:</strong> {esc(finding.fix_recommendation)}</p>'
             f'{fix_html}{ref_html}'
             '\n        </div>'
         )
@@ -178,12 +388,12 @@ def _build_html_parts(result: ScanResult) -> List[str]:
                 esc(str(form.get("method", "get")).upper()),
                 esc(str(form.get("action", ""))),
                 esc(str(form.get("page", ""))),
-                esc(", ".join(form.get("fields", []))),
+                esc(", ".join(str(fld) for fld in form.get("fields", []))),
             )
             for form in result.forms_discovered
         ]
         forms_html = (
-            '<section class="finding low"><h2>Discovered forms (not submitted)</h2><ul>'
+            '<section class="notice notice-info"><h2>Discovered forms (not submitted)</h2><ul>'
             + "".join(form_items)
             + "</ul></section>"
         )
@@ -191,9 +401,9 @@ def _build_html_parts(result: ScanResult) -> List[str]:
     warnings_html = ""
     if result.warnings:
         warnings_html = (
-            '<div class="finding low"><strong>Scan warnings:</strong><ul>'
+            '<section class="notice notice-warn"><div class="notice-title">Scan warnings</div><ul>'
             + "".join(f"<li>{esc(w)}</li>" for w in result.warnings)
-            + "</ul></div>"
+            + "</ul></section>"
         )
 
     app_escaped = esc(result.app_name)
@@ -205,40 +415,43 @@ def _build_html_parts(result: ScanResult) -> List[str]:
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Security Scan Report &mdash; {app_escaped}</title>
+    <title>WebVenom Security Scan Report &mdash; {app_escaped}</title>
 {_CSS}
 </head>
 <body>
     <div class="container">
         <div class="header">
-            <h1>&#x1F512; Security Scan Report</h1>
-            <p><strong>Application:</strong> {app_escaped}</p>
+            <div class="eyebrow">WEBVENOM SECURITY SCAN REPORT</div>
+            <h1>{app_escaped}</h1>
             <div class="stats">
-                <div class="stat">&#x1F4CD; Routes: {result.routes_scanned} ({result.routes_tested} tested)</div>
-                <div class="stat">&#x1F4DD; Forms discovered: {len(result.forms_discovered)}</div>
-                <div class="stat">&#x1F50D; Issues: {len(result.findings)}</div>
-                <div class="stat">&#x23F1;&#xFE0F; Time: {result.scan_duration_seconds:.3f}s</div>
-                <div class="stat">&#x1F4C5; {now_str}</div>
+                <div class="stat"><span class="stat-label">Routes</span><span class="stat-value">{result.routes_scanned} ({result.routes_tested} tested)</span></div>
+                <div class="stat"><span class="stat-label">Forms</span><span class="stat-value">{len(result.forms_discovered)}</span></div>
+                <div class="stat"><span class="stat-label">Issues</span><span class="stat-value">{len(result.findings)}</span></div>
+                <div class="stat"><span class="stat-label">Duration</span><span class="stat-value">{result.scan_duration_seconds:.3f}s</span></div>
+                <div class="stat"><span class="stat-label">Generated</span><span class="stat-value">{now_str}</span></div>
             </div>
         </div>
 
         {warnings_html}
 
         <div class="summary-bar">
-            <button id="btn-all" class="summary-badge active" style="background:#333;color:#fff;" onclick="filterSeverity('all')">
-                All
+            <button type="button" id="btn-all" class="summary-badge active" onclick="filterSeverity('all')">
+                All ({len(result.findings)})
             </button>
-            <button id="btn-critical" class="summary-badge" style="background:#dc3545;" onclick="filterSeverity('critical')">
-                {critical_count} Critical
+            <button type="button" id="btn-critical" class="summary-badge" onclick="filterSeverity('critical')">
+                <span class="swatch" style="background:{SEVERITY_COLORS['CRITICAL']};"></span>{critical_count} Critical
             </button>
-            <button id="btn-high" class="summary-badge" style="background:#fd7e14;" onclick="filterSeverity('high')">
-                {high_count} High
+            <button type="button" id="btn-high" class="summary-badge" onclick="filterSeverity('high')">
+                <span class="swatch" style="background:{SEVERITY_COLORS['HIGH']};"></span>{high_count} High
             </button>
-            <button id="btn-medium" class="summary-badge" style="background:#ffc107;color:#333;" onclick="filterSeverity('medium')">
-                {medium_count} Medium
+            <button type="button" id="btn-medium" class="summary-badge" onclick="filterSeverity('medium')">
+                <span class="swatch" style="background:{SEVERITY_COLORS['MEDIUM']};"></span>{medium_count} Medium
             </button>
-            <button id="btn-low" class="summary-badge" style="background:#17a2b8;" onclick="filterSeverity('low')">
-                {low_count} Low
+            <button type="button" id="btn-low" class="summary-badge" onclick="filterSeverity('low')">
+                <span class="swatch" style="background:{SEVERITY_COLORS['LOW']};"></span>{low_count} Low
+            </button>
+            <button type="button" id="btn-info" class="summary-badge" onclick="filterSeverity('info')">
+                <span class="swatch" style="background:{SEVERITY_COLORS['INFO']};"></span>{info_count} Info
             </button>
         </div>
 
@@ -250,13 +463,13 @@ def _build_html_parts(result: ScanResult) -> List[str]:
         doc_parts.extend(finding_parts)
         doc_parts.append("\n")
     else:
-        doc_parts.append('<p style="text-align:center;padding:40px;color:#28a745;font-size:1.2em;">&#x2705; No security issues found!</p>\n')
+        doc_parts.append('        <div class="empty-state">No security issues found.</div>\n')
     doc_parts.append(_SCRIPT_FOOTER)
     return doc_parts
 
 
 def generate_html_report(result: ScanResult) -> str:
-    """Generate a styled HTML report from scan results."""
+    """Generate a static HTML report from scan results."""
     return "".join(_build_html_parts(result))
 
 

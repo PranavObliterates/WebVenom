@@ -1,12 +1,12 @@
 from flask import Flask, request, render_template, redirect, url_for, session, render_template_string
-import sqlite3
 import base64
+import os
 import pickle
+import sqlite3
 
 app = Flask(__name__)
 app.secret_key = "totally_not_secret"   # Weak secret key (another vuln)
 
-import os
 DB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "vuln.db")
 
 def init_db():
@@ -61,7 +61,7 @@ def login():
         username = request.form["username"]
         password = request.form["password"]
 
-        # ❌ VULNERABLE: raw string formatting — NO parameterized query
+        # VULNERABLE: raw string formatting — NO parameterized query
         query = f"SELECT * FROM users WHERE username = '{username}' AND password = '{password}'"
 
         conn = get_db()
@@ -105,7 +105,7 @@ def search():
     results = []
 
     if query_param:
-        # ❌ VULNERABLE SQL: string concatenation
+        # VULNERABLE SQL: string concatenation
         raw_sql = f"SELECT * FROM users WHERE username LIKE '%{query_param}%'"
         conn = get_db()
         cursor = conn.cursor()
@@ -113,7 +113,7 @@ def search():
         results = cursor.fetchall()
         conn.close()
 
-    # ❌ VULNERABLE XSS: query_param echoed raw via |safe in template
+    # VULNERABLE XSS: query_param echoed raw via |safe in template
     return render_template("search.html", query=query_param, results=results)
 
 
@@ -127,7 +127,7 @@ def comments():
 
     if request.method == "POST":
         author = session["username"]
-        body   = request.form["body"]   # ❌ No sanitization before storage
+        body   = request.form["body"]   # No sanitization before storage
 
         conn = get_db()
         conn.execute("INSERT INTO comments (author, body) VALUES (?, ?)", (author, body))
@@ -139,7 +139,7 @@ def comments():
     all_comments = conn.execute("SELECT * FROM comments").fetchall()
     conn.close()
 
-    # ❌ VULNERABLE: comments rendered with |safe — raw HTML/JS executes
+    # VULNERABLE: comments rendered with |safe — raw HTML/JS executes
     return render_template("comments.html", comments=all_comments)
 
 

@@ -1,12 +1,15 @@
 """Server-Side Template Injection (SSTI) detection via AST analysis."""
 import ast
-from typing import List, Set
+from typing import List, Set, Tuple
 from .base import (
     BaseAnalyzer,
     _ParsedSource,
     _SINK_SSTI,
+    _TAG_ANNASSIGN,
     _TAG_ASSIGN,
     _TAG_CALL,
+    _TAG_FUNC_ENTER,
+    _TAG_FUNC_EXIT,
     _TAG_IMPORTFROM,
     extract_call_arg,
     extract_var_name,
@@ -30,23 +33,39 @@ def analyze_parsed(
 
     static_vars: Set[str] = set()
     dynamic_vars: Set[str] = set()
-    string_template_imported = False
+    safe_template_names: Set[str] = set()
+    scope_stack: List[Tuple[Set[str], Set[str]]] = []
 
-    for tag, node, _end_idx in parsed.events:
-        if tag == _TAG_IMPORTFROM:
+    for tag, node, _end_idx, extra in parsed.events:
+        if tag == _TAG_FUNC_ENTER:
+            scope_stack.append((set(static_vars), set(dynamic_vars)))
+            if extra:
+                dynamic_vars.update(extra)  # type: ignore[arg-type]
+                static_vars.difference_update(extra)  # type: ignore[arg-type]
+        elif tag == _TAG_FUNC_EXIT:
+            if scope_stack:
+                static_vars, dynamic_vars = scope_stack.pop()
+        elif tag == _TAG_IMPORTFROM:
             if node.module == "string":
                 for alias in node.names:
                     if alias.name == "Template":
-                        string_template_imported = True
-        elif tag == _TAG_ASSIGN:
-            is_constant = type(node.value) is ast.Constant and isinstance(node.value.value, str)
-            for target in node.targets:
+                        safe_template_names.add(alias.asname or alias.name)
+        elif tag == _TAG_ASSIGN or tag == _TAG_ANNASSIGN:
+            val = node.value
+            is_constant = type(val) is ast.Constant and isinstance(val.value, str)
+            in_branch = bool(extra)
+            targets = node.targets if tag == _TAG_ASSIGN else (node.target,)
+            for target in targets:
                 var_name = extract_var_name(target)
-                if var_name:
-                    if is_constant:
-                        static_vars.add(var_name)
-                    else:
-                        dynamic_vars.add(var_name)
+                if not var_name:
+                    continue
+                if is_constant:
+                    static_vars.add(var_name)
+                    if not in_branch:
+                        dynamic_vars.discard(var_name)
+                else:
+                    dynamic_vars.add(var_name)
+                    static_vars.discard(var_name)
         elif tag == _TAG_CALL:
             fn = node.func
             ft = type(fn)
@@ -55,13 +74,12 @@ def analyze_parsed(
                 continue
 
             if ft is ast.Name:
+                if fn.id in safe_template_names:
+                    continue
                 func_name = fn.id
             elif ft is ast.Attribute:
                 func_name = fn.attr
             else:
-                continue
-
-            if string_template_imported and func_name == "Template":
                 continue
 
             if func_name in _SSTI_FUNCS:
@@ -94,6 +112,8 @@ def analyze_parsed(
                             fix_before="render_template_string(f'Hello {user_input}')",
                             fix_after="render_template('hello.html', name=user_input)",
                             reference="https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Template_Injection_Prevention_Cheat_Sheet.html",
+                            source="SAST",
+                            cwe="CWE-1336",
                         ))
 
 

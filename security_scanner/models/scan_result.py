@@ -32,6 +32,10 @@ class ScanResult:
         return sum(1 for f in self.findings if f.severity == Severity.LOW)
 
     @property
+    def info_count(self) -> int:
+        return sum(1 for f in self.findings if f.severity == Severity.INFO)
+
+    @property
     def has_critical(self) -> bool:
         return self.critical_count > 0
 

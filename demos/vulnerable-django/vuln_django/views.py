@@ -10,7 +10,7 @@ def index(request):
 def get_user(request):
     """VULNERABLE: Direct SQL Injection in raw query."""
     user_id = request.GET.get('id', '1')
-    
+
     with connection.cursor() as cursor:
         # Intentionally vulnerable string concatenation
         query = "SELECT id, username FROM auth_user WHERE id = " + user_id
@@ -19,7 +19,7 @@ def get_user(request):
             row = cursor.fetchone()
         except Exception as e:
             return HttpResponse(str(e), status=500)
-            
+
     if row:
         return HttpResponse(f"User: {row[1]}")
     return HttpResponse("User not found.")

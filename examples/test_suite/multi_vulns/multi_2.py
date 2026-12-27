@@ -8,7 +8,7 @@ def update_user():
     # VULN: Missing CSRF
     username = request.form.get("username")
     new_pass = request.form.get("password")
-    
+
     # VULN: SQLi via concat
     conn = sqlite3.connect("test.db")
     query = "UPDATE users SET password = '" + new_pass + "' WHERE username = '" + username + "'"

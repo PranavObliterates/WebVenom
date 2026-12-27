@@ -47,15 +47,15 @@ _DIRECT_USER_INPUT_METHODS = frozenset(("get", "getlist", "get_json"))
 
 # Precompiled patterns for source-level fallback assignment detection.
 _SAFE_CALL_ASSIGN_RE = re.compile(
-    r"\b([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)\s*=\s*"
-    r"(?:int|float|escape|secure_filename|url_for|reverse|quote)\("
+    r"\b([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)(?::\s*[^=\n]+)?\s*=\s*"
+    r"(?:[A-Za-z_]\w*\.)*(?:int|float|escape|html_escape|secure_filename|url_for|reverse|reverse_lazy|resolve_url|quote)\("
 )
 _SAFE_REQ_ATTRS_ALT = "|".join(re.escape(a) for a in sorted(SAFE_REQUEST_ATTRIBUTES))
 _SAFE_REQ_ASSIGN_RE = re.compile(
-    rf"\b([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)(?=\s*=\s*[^\n]*request\.(?:{_SAFE_REQ_ATTRS_ALT})\b)"
+    rf"\b([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)(?::\s*[^=\n]+)?(?=\s*=\s*[^\n]*request\.(?:{_SAFE_REQ_ATTRS_ALT})\b)"
 )
 _REQ_ASSIGN_RE = re.compile(
-    r"\b([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)(?=\s*=\s*[^\n]*request\.)"
+    r"\b([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)(?::\s*[^=\n]+)?(?=\s*\+?=\s*[^\n]*request\.)"
 )
 _IDENT_OR_DOTTED_RE = re.compile(r"^[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*$")
 
@@ -66,6 +66,10 @@ _TAG_ASSIGN = 3
 _TAG_CALL = 4
 _TAG_JOINEDSTR = 5
 _TAG_BINOP = 6
+_TAG_ANNASSIGN = 7
+_TAG_AUGASSIGN = 8
+_TAG_FUNC_ENTER = 9
+_TAG_FUNC_EXIT = 10
 
 # Sink candidate bitmasks (used for O(1) rule skipping per route).
 _SINK_SQLI = 1 << 0
@@ -95,6 +99,8 @@ _CMDI_DANGEROUS_CALLS = frozenset({
     ("subprocess", "check_output"),
     ("subprocess", "check_call"),
 })
+_CMDI_OS_METHODS = frozenset(("system", "popen"))
+_CMDI_SUBPROCESS_METHODS = frozenset(("run", "Popen", "call", "check_output", "check_call"))
 _CMDI_BARE_NAMES = frozenset(("system", "popen", "eval", "exec"))
 
 _PATH_FUNCS = frozenset(("open", "send_file", "send_from_directory"))
@@ -130,6 +136,8 @@ _LEAF_AST_TYPES = frozenset({
     ast.Eq, ast.NotEq, ast.Lt, ast.LtE, ast.Gt, ast.GtE, ast.Is, ast.IsNot, ast.In, ast.NotIn,
     ast.And, ast.Or, ast.Pass, ast.Break, ast.Continue,
 })
+
+_IGNORED_FUNC_ARGS = frozenset(("self", "cls", "request"))
 
 
 def extract_var_name(node: ast.AST) -> str:
@@ -174,6 +182,37 @@ def _expand_dotted_names(matches: List[str]) -> AbstractSet[str]:
     return frozenset(out)
 
 
+def _extract_func_param_names(args: ast.arguments) -> AbstractSet[str]:
+    """Extract non-framework parameter names from a function signature."""
+    names: Set[str] = set()
+    for arg_list in (
+        getattr(args, "posonlyargs", ()),
+        args.args,
+        args.kwonlyargs,
+    ):
+        for a in arg_list:
+            if a.arg not in _IGNORED_FUNC_ARGS:
+                names.add(a.arg)
+    if args.vararg and args.vararg.arg not in _IGNORED_FUNC_ARGS:
+        names.add(args.vararg.arg)
+    if args.kwarg and args.kwarg.arg not in _IGNORED_FUNC_ARGS:
+        names.add(args.kwarg.arg)
+    return frozenset(names) if names else _EMPTY_SET
+
+
+def extract_const_str(node: ast.AST, sep: str = "") -> Optional[str]:
+    """Extract a constant string from a Constant or Add-concatenation of Constants."""
+    t = type(node)
+    if t is ast.Constant and isinstance(node.value, str):
+        return node.value
+    if t is ast.BinOp and type(node.op) is ast.Add:
+        left = extract_const_str(node.left, sep)
+        right = extract_const_str(node.right, sep)
+        if left is not None and right is not None:
+            return f"{left}{sep}{right}"
+    return None
+
+
 def _binop_has_const_match(node: ast.BinOp, sep: str, pattern: re.Pattern) -> bool:
     """Quickly test reconstructed string constants in an Add BinOp tree."""
     parts: List[str] = []
@@ -189,23 +228,37 @@ def _binop_has_const_match(node: ast.BinOp, sep: str, pattern: re.Pattern) -> bo
     return bool(pattern.search(sep.join(parts)))
 
 
-def _collect_ast_facts(tree: ast.Module) -> Tuple[Tuple[Tuple[int, ast.AST, int], ...], int, AbstractSet[str]]:
+def _collect_ast_facts(
+    tree: ast.Module,
+) -> Tuple[Tuple[Tuple[int, ast.AST, int, object], ...], int, AbstractSet[str], int]:
     """Collect tracked AST events in exact DFS pre-order plus sink bitmask and func args."""
-    events: List[Optional[Tuple[int, ast.AST, int]]] = []
+    events: List[Optional[Tuple[int, ast.AST, int, object]]] = []
     sink_mask = 0
-    has_pickle_import_from = False
-    func_args: Set[str] = set()
-
-    for child in tree.body:
-        if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            for a in child.args.args:
-                if a.arg not in ("self", "cls", "request"):
-                    func_args.add(a.arg)
+    has_deser_import_from = False
+    has_cmdi_import_from = False
+    cmdi_aliases: Set[str] = {"os", "subprocess"}
+    ssrf_aliases: Set[str] = set(_SSRF_CLIENT_MODULES)
+    all_func_args: Set[str] = set()
+    func_count = 0
+    branch_depth = 0
+    sql_const_vars: Set[str] = set()
+    html_const_vars: Set[str] = set()
 
     leaf_types = _LEAF_AST_TYPES
 
+    def _check_const_sink(target_name: str, val: ast.AST) -> None:
+        nonlocal sink_mask
+        if type(val) is ast.Constant and isinstance(val.value, str):
+            if len(val.value) >= 3:
+                sink_mask |= _SINK_SECRETS
+            if target_name:
+                if _SQL_KEYWORDS_QUICK_RE.search(val.value):
+                    sql_const_vars.add(target_name)
+                if _HTML_TAG_QUICK_RE.search(val.value):
+                    html_const_vars.add(target_name)
+
     def walk(node: ast.AST) -> None:
-        nonlocal sink_mask, has_pickle_import_from
+        nonlocal sink_mask, has_deser_import_from, has_cmdi_import_from, func_count, branch_depth
         t = type(node)
         if t in leaf_types:
             return
@@ -243,12 +296,35 @@ def _collect_ast_facts(tree: ast.Module) -> Tuple[Tuple[Tuple[int, ast.AST, int]
             idx = len(events)
             events.append(None)
             val = node.value
-            if type(val) is ast.Constant and isinstance(val.value, str) and len(val.value) >= 3:
-                sink_mask |= _SINK_SECRETS
             for target in node.targets:
+                _check_const_sink(extract_var_name(target), val)
                 walk(target)
             walk(val)
-            events[idx] = (_TAG_ASSIGN, node, len(events))
+            events[idx] = (_TAG_ASSIGN, node, len(events), branch_depth > 0)
+            return
+
+        if t is ast.AnnAssign:
+            if node.value is not None:
+                idx = len(events)
+                events.append(None)
+                _check_const_sink(extract_var_name(node.target), node.value)
+                walk(node.target)
+                walk(node.value)
+                events[idx] = (_TAG_ANNASSIGN, node, len(events), branch_depth > 0)
+            return
+
+        if t is ast.AugAssign:
+            idx = len(events)
+            events.append(None)
+            target_name = extract_var_name(node.target)
+            if type(node.op) is ast.Add:
+                if target_name in sql_const_vars:
+                    sink_mask |= _SINK_SQLI
+                if target_name in html_const_vars:
+                    sink_mask |= _SINK_XSS
+            walk(node.target)
+            walk(node.value)
+            events[idx] = (_TAG_AUGASSIGN, node, len(events), branch_depth > 0)
             return
 
         if t is ast.Call:
@@ -258,8 +334,10 @@ def _collect_ast_facts(tree: ast.Module) -> Tuple[Tuple[Tuple[int, ast.AST, int]
             ft = type(fn)
             if ft is ast.Name:
                 fid = fn.id
-                if has_pickle_import_from:
+                if has_deser_import_from:
                     sink_mask |= _SINK_DESER
+                if has_cmdi_import_from and (fid in _CMDI_OS_METHODS or fid in _CMDI_SUBPROCESS_METHODS):
+                    sink_mask |= _SINK_CMDI
                 if fid == "render_template_string":
                     sink_mask |= _SINK_XSS | _SINK_SSTI
                 elif fid == "Template":
@@ -282,11 +360,11 @@ def _collect_ast_facts(tree: ast.Module) -> Tuple[Tuple[Tuple[int, ast.AST, int]
                 attr = fn.attr
                 attr_l = attr.lower()
                 if attr == "format":
-                    val = fn.value
-                    if type(val) is ast.Constant and isinstance(val.value, str):
-                        if _SQL_KEYWORDS_QUICK_RE.search(val.value):
+                    fmt_str = extract_const_str(fn.value, " ")
+                    if fmt_str is not None:
+                        if _SQL_KEYWORDS_QUICK_RE.search(fmt_str):
                             sink_mask |= _SINK_SQLI
-                        if _HTML_TAG_QUICK_RE.search(val.value):
+                        if _HTML_TAG_QUICK_RE.search(fmt_str):
                             sink_mask |= _SINK_XSS
                 elif attr == "render_template_string":
                     sink_mask |= _SINK_XSS | _SINK_SSTI
@@ -308,14 +386,19 @@ def _collect_ast_facts(tree: ast.Module) -> Tuple[Tuple[Tuple[int, ast.AST, int]
                 fvt = type(fv)
                 if fvt is ast.Name:
                     vid = fv.id
-                    if (vid, attr) in _CMDI_DANGEROUS_CALLS:
+                    if (vid, attr) in _CMDI_DANGEROUS_CALLS or (
+                        vid in cmdi_aliases and (attr in _CMDI_OS_METHODS or attr in _CMDI_SUBPROCESS_METHODS)
+                    ):
                         sink_mask |= _SINK_CMDI
                     if (vid, attr) in _PATH_ATTRS or (vid in _PATH_MODULES and attr in _PATH_FUNCS):
                         sink_mask |= _SINK_PATH
-                    if (vid, attr) in _SSRF_CALLS or (vid.lower() in _SSRF_CLIENT_MODULES and attr_l in _SSRF_METHODS):
+                    if (vid, attr) in _SSRF_CALLS or (vid.lower() in ssrf_aliases and attr_l in _SSRF_METHODS):
                         sink_mask |= _SINK_SSRF
                 elif fvt is ast.Attribute:
-                    if attr == "urlopen" or "urllib" in extract_var_name(fn):
+                    full_fn = extract_var_name(fn)
+                    if attr == "urlopen" or "urllib" in full_fn or any(
+                        full_fn.startswith(f"{a}.") for a in ssrf_aliases
+                    ):
                         sink_mask |= _SINK_SSRF
 
             walk(fn)
@@ -323,7 +406,7 @@ def _collect_ast_facts(tree: ast.Module) -> Tuple[Tuple[Tuple[int, ast.AST, int]
                 walk(arg)
             for kw in node.keywords:
                 walk(kw.value)
-            events[idx] = (_TAG_CALL, node, len(events))
+            events[idx] = (_TAG_CALL, node, len(events), None)
             return
 
         if t is ast.JoinedStr:
@@ -341,7 +424,7 @@ def _collect_ast_facts(tree: ast.Module) -> Tuple[Tuple[Tuple[int, ast.AST, int]
                     sink_mask |= _SINK_XSS
             for v in node.values:
                 walk(v)
-            events[idx] = (_TAG_JOINEDSTR, node, len(events))
+            events[idx] = (_TAG_JOINEDSTR, node, len(events), None)
             return
 
         if t is ast.BinOp:
@@ -354,27 +437,43 @@ def _collect_ast_facts(tree: ast.Module) -> Tuple[Tuple[Tuple[int, ast.AST, int]
                 if not (sink_mask & _SINK_XSS) and _binop_has_const_match(node, "", _HTML_TAG_QUICK_RE):
                     sink_mask |= _SINK_XSS
             elif op_t is ast.Mod:
-                if type(node.left) is ast.Constant and isinstance(node.left.value, str):
-                    if not (sink_mask & _SINK_SQLI) and _SQL_KEYWORDS_QUICK_RE.search(node.left.value):
+                left_str = extract_const_str(node.left, " ")
+                if left_str is not None:
+                    if not (sink_mask & _SINK_SQLI) and _SQL_KEYWORDS_QUICK_RE.search(left_str):
                         sink_mask |= _SINK_SQLI
-                    if not (sink_mask & _SINK_XSS) and _HTML_TAG_QUICK_RE.search(node.left.value):
+                    if not (sink_mask & _SINK_XSS) and _HTML_TAG_QUICK_RE.search(left_str):
                         sink_mask |= _SINK_XSS
             walk(node.left)
             walk(node.right)
-            events[idx] = (_TAG_BINOP, node, len(events))
+            events[idx] = (_TAG_BINOP, node, len(events), None)
             return
 
         if t is ast.Import:
-            events.append((_TAG_IMPORT, node, len(events) + 1))
+            for alias in node.names:
+                bound = alias.asname or alias.name.split(".", 1)[0]
+                if alias.name in ("os", "subprocess"):
+                    cmdi_aliases.add(bound)
+                elif alias.name in ("requests", "httpx", "urllib", "urllib.request", "urllib3", "aiohttp"):
+                    ssrf_aliases.add(bound.lower())
+            events.append((_TAG_IMPORT, node, len(events) + 1, None))
             return
 
         if t is ast.ImportFrom:
-            if node.module in ("pickle", "_pickle", "cPickle"):
-                has_pickle_import_from = True
-            events.append((_TAG_IMPORTFROM, node, len(events) + 1))
+            if node.module in ("pickle", "_pickle", "cPickle", "yaml"):
+                has_deser_import_from = True
+            elif node.module in ("os", "subprocess"):
+                has_cmdi_import_from = True
+            elif node.module in ("urllib.request", "requests", "httpx"):
+                for alias in node.names:
+                    ssrf_aliases.add((alias.asname or alias.name).lower())
+            events.append((_TAG_IMPORTFROM, node, len(events) + 1, None))
             return
 
         if t is ast.FunctionDef or t is ast.AsyncFunctionDef:
+            func_count += 1
+            param_names = _extract_func_param_names(node.args)
+            if param_names:
+                all_func_args.update(param_names)
             args = node.args
             if args.defaults:
                 for d in args.defaults:
@@ -383,20 +482,76 @@ def _collect_ast_facts(tree: ast.Module) -> Tuple[Tuple[Tuple[int, ast.AST, int]
                 for d in args.kw_defaults:
                     if d is not None:
                         walk(d)
-            for stmt in node.body:
-                walk(stmt)
             for dec in node.decorator_list:
                 walk(dec)
             if node.returns is not None:
                 walk(node.returns)
+            enter_idx = len(events)
+            events.append(None)
+            saved_branch = branch_depth
+            branch_depth = 0
+            for stmt in node.body:
+                walk(stmt)
+            branch_depth = saved_branch
+            events[enter_idx] = (_TAG_FUNC_ENTER, node, len(events) + 1, param_names)
+            events.append((_TAG_FUNC_EXIT, node, len(events) + 1, None))
+            return
+
+        if t is ast.ClassDef:
+            for dec in node.decorator_list:
+                walk(dec)
+            for base in node.bases:
+                walk(base)
+            for kw in node.keywords:
+                walk(kw.value)
+            for stmt in node.body:
+                walk(stmt)
             return
 
         if t is ast.If:
             walk(node.test)
-            for stmt in node.body:
-                walk(stmt)
-            for stmt in node.orelse:
-                walk(stmt)
+            branch_depth += 1
+            try:
+                for stmt in node.body:
+                    walk(stmt)
+                for stmt in node.orelse:
+                    walk(stmt)
+            finally:
+                branch_depth -= 1
+            return
+
+        if t is ast.Try or (hasattr(ast, "TryStar") and t is getattr(ast, "TryStar")):
+            branch_depth += 1
+            try:
+                for stmt in node.body:
+                    walk(stmt)
+                for handler in node.handlers:
+                    if handler.type is not None:
+                        walk(handler.type)
+                    for stmt in handler.body:
+                        walk(stmt)
+                for stmt in node.orelse:
+                    walk(stmt)
+                for stmt in node.finalbody:
+                    walk(stmt)
+            finally:
+                branch_depth -= 1
+            return
+
+        if t is ast.For or t is ast.AsyncFor or t is ast.While:
+            if t is ast.While:
+                walk(node.test)
+            else:
+                walk(node.target)
+                walk(node.iter)
+            branch_depth += 1
+            try:
+                for stmt in node.body:
+                    walk(stmt)
+                for stmt in node.orelse:
+                    walk(stmt)
+            finally:
+                branch_depth -= 1
             return
 
         if t is ast.Compare:
@@ -427,18 +582,25 @@ def _collect_ast_facts(tree: ast.Module) -> Tuple[Tuple[Tuple[int, ast.AST, int]
                 walk(v)
             return
 
-        # General fallback for With, Try, For, While, Comprehensions, Match, etc.
-        for field in node._fields:
-            val = getattr(node, field)
-            if isinstance(val, ast.AST):
-                walk(val)
-            elif isinstance(val, list):
-                for item in val:
-                    if isinstance(item, ast.AST):
-                        walk(item)
+        # General fallback for With, AsyncWith, IfExp, Comprehensions, Match, etc.
+        is_match = hasattr(ast, "Match") and t is getattr(ast, "Match")
+        if is_match:
+            branch_depth += 1
+        try:
+            for field in node._fields:
+                val = getattr(node, field)
+                if isinstance(val, ast.AST):
+                    walk(val)
+                elif isinstance(val, list):
+                    for item in val:
+                        if isinstance(item, ast.AST):
+                            walk(item)
+        finally:
+            if is_match:
+                branch_depth -= 1
 
     walk(tree)
-    return tuple(events), sink_mask, frozenset(func_args)  # type: ignore[arg-type]
+    return tuple(events), sink_mask, frozenset(all_func_args), func_count  # type: ignore[arg-type]
 
 
 class _ParsedSource:
@@ -450,6 +612,7 @@ class _ParsedSource:
         "events",
         "sink_mask",
         "func_args",
+        "func_count",
         "has_request_token",
         "has_request_dot",
         "can_have_taint",
@@ -463,7 +626,7 @@ class _ParsedSource:
     def __init__(self, source_code: str):
         self.source_code = source_code
         self.tree = _parse_source(source_code)
-        self.events, self.sink_mask, self.func_args = _collect_ast_facts(self.tree)
+        self.events, self.sink_mask, self.func_args, self.func_count = _collect_ast_facts(self.tree)
         self.has_request_token = "request" in source_code
         self.has_request_dot = "request." in source_code
         self.can_have_taint = self.has_request_token or bool(self.func_args)
@@ -506,7 +669,12 @@ def get_parsed_source(source_code: str) -> _ParsedSource:
     return _get_parsed_from_dedented(textwrap.dedent(source_code))
 
 
-def is_user_input_name(parsed: _ParsedSource, name: str) -> bool:
+def is_user_input_name(
+    parsed: _ParsedSource,
+    name: str,
+    safe_vars: AbstractSet[str] = _EMPTY_SET,
+    active_func_args: Optional[AbstractSet[str]] = None,
+) -> bool:
     """Check if a variable name likely comes from user input using cached pre-scans."""
     if not name:
         return False
@@ -515,42 +683,49 @@ def is_user_input_name(parsed: _ParsedSource, name: str) -> bool:
         if len(parts) > 1 and parts[1] in SAFE_REQUEST_ATTRIBUTES:
             return False
         return True
+    if name in safe_vars:
+        return False
+
+    func_args = parsed.func_args if active_func_args is None else active_func_args
 
     # Fast path when module defaults are unchanged (standard execution)
     if SAFE_REQUEST_ATTRIBUTES == _DEFAULT_SAFE_REQUEST_ATTRIBUTES and USER_INPUT_SOURCES == _DEFAULT_USER_INPUT_SOURCES:
-        cached = parsed._user_input_cache.get(name)
-        if cached is not None:
-            return cached
+        if active_func_args is None:
+            cached = parsed._user_input_cache.get(name)
+            if cached is not None:
+                return cached
         if _IDENT_OR_DOTTED_RE.match(name):
             if name in parsed._safe_call_vars or name in parsed._safe_req_vars:
                 res = False
-            elif name in parsed._req_vars or name in parsed.func_args:
+            elif name in func_args or (parsed.func_count <= 1 and name in parsed._req_vars):
                 res = True
             else:
                 res = False
-            parsed._user_input_cache[name] = res
+            if active_func_args is None:
+                parsed._user_input_cache[name] = res
             return res
 
     # Fallback when module globals were customized or non-identifier name was passed
     escaped = re.escape(name)
     src = parsed.source_code
-    for safe in ("int(", "float(", "escape(", "secure_filename(", "url_for(", "reverse(", "quote("):
-        if re.search(rf"\b{escaped}\s*=\s*{re.escape(safe)}", src):
+    for safe in ("int(", "float(", "escape(", "html_escape(", "secure_filename(", "url_for(", "reverse(", "reverse_lazy(", "resolve_url(", "quote("):
+        if re.search(rf"\b{escaped}(?::\s*[^=\n]+)?\s*=\s*(?:[A-Za-z_]\w*\.)*{re.escape(safe)}", src):
             return False
 
     for safe_attr in SAFE_REQUEST_ATTRIBUTES:
-        if re.search(rf"\b{escaped}\s*=\s*.*request\.{re.escape(safe_attr)}\b", src):
+        if re.search(rf"\b{escaped}(?::\s*[^=\n]+)?\s*=\s*.*request\.{re.escape(safe_attr)}\b", src):
             return False
 
-    if re.search(rf"\b{escaped}\s*=\s*.*request\.", src):
+    if parsed.func_count <= 1 and re.search(rf"\b{escaped}(?::\s*[^=\n]+)?\s*\+?=\s*.*request\.", src):
         return True
 
-    if name in parsed.func_args:
+    if name in func_args:
         return True
 
-    for pattern in USER_INPUT_SOURCES:
-        if re.search(rf"\b{escaped}\s*=\s*.*{re.escape(pattern)}", src):
-            return True
+    if parsed.func_count <= 1:
+        for pattern in USER_INPUT_SOURCES:
+            if re.search(rf"\b{escaped}(?::\s*[^=\n]+)?\s*\+?=\s*.*{re.escape(pattern)}", src):
+                return True
     return False
 
 
@@ -593,7 +768,13 @@ def is_direct_user_input(parsed: _ParsedSource, node: ast.AST) -> bool:
     return False
 
 
-def is_node_tainted(parsed: _ParsedSource, node: ast.AST, tainted: AbstractSet[str] = _EMPTY_SET) -> bool:
+def is_node_tainted(
+    parsed: _ParsedSource,
+    node: ast.AST,
+    tainted: AbstractSet[str] = _EMPTY_SET,
+    safe_vars: AbstractSet[str] = _EMPTY_SET,
+    active_func_args: Optional[AbstractSet[str]] = None,
+) -> bool:
     """Check if an AST expression derives from untrusted user input."""
     if node is None:
         return False
@@ -606,15 +787,30 @@ def is_node_tainted(parsed: _ParsedSource, node: ast.AST, tainted: AbstractSet[s
         return False
 
     if t is ast.Name:
-        return node.id in tainted or is_user_input_name(parsed, node.id) or node.id == "request"
+        if node.id in tainted:
+            return True
+        if node.id in safe_vars:
+            return False
+        return node.id == "request" or is_user_input_name(
+            parsed, node.id, safe_vars=safe_vars, active_func_args=active_func_args
+        )
 
     if t is ast.Attribute:
         if type(node.value) is ast.Name and node.value.id == "request":
             return node.attr not in SAFE_REQUEST_ATTRIBUTES
-        return is_direct_user_input(parsed, node) or is_node_tainted(parsed, node.value, tainted)
+        full_name = extract_var_name(node)
+        if full_name and full_name in safe_vars and full_name not in tainted:
+            return False
+        return (
+            is_direct_user_input(parsed, node)
+            or (full_name in tainted)
+            or is_node_tainted(parsed, node.value, tainted, safe_vars, active_func_args)
+        )
 
     if t is ast.Subscript:
-        return is_direct_user_input(parsed, node) or is_node_tainted(parsed, node.value, tainted)
+        return is_direct_user_input(parsed, node) or is_node_tainted(
+            parsed, node.value, tainted, safe_vars, active_func_args
+        )
 
     if t is ast.Call:
         if is_direct_user_input(parsed, node):
@@ -629,41 +825,158 @@ def is_node_tainted(parsed: _ParsedSource, node: ast.AST, tainted: AbstractSet[s
                 if node.func.attr in SAFE_REQUEST_ATTRIBUTES:
                     return False
                 return is_direct_user_input(parsed, node)
-            if is_node_tainted(parsed, fv, tainted):
+            if is_node_tainted(parsed, fv, tainted, safe_vars, active_func_args):
                 return True
         for arg in node.args:
-            if is_node_tainted(parsed, arg, tainted):
+            if is_node_tainted(parsed, arg, tainted, safe_vars, active_func_args):
                 return True
         for kw in node.keywords:
-            if is_node_tainted(parsed, kw.value, tainted):
+            if is_node_tainted(parsed, kw.value, tainted, safe_vars, active_func_args):
                 return True
         return False
 
     if t is ast.JoinedStr:
         for v in node.values:
-            if type(v) is ast.FormattedValue and is_node_tainted(parsed, v.value, tainted):
+            if type(v) is ast.FormattedValue and is_node_tainted(
+                parsed, v.value, tainted, safe_vars, active_func_args
+            ):
                 return True
         return False
 
     if t is ast.BinOp:
-        return is_node_tainted(parsed, node.left, tainted) or is_node_tainted(parsed, node.right, tainted)
+        return is_node_tainted(parsed, node.left, tainted, safe_vars, active_func_args) or is_node_tainted(
+            parsed, node.right, tainted, safe_vars, active_func_args
+        )
+
+    if t is ast.BoolOp:
+        return any(is_node_tainted(parsed, v, tainted, safe_vars, active_func_args) for v in node.values)
+
+    if t is ast.IfExp:
+        return is_node_tainted(parsed, node.body, tainted, safe_vars, active_func_args) or is_node_tainted(
+            parsed, node.orelse, tainted, safe_vars, active_func_args
+        )
+
+    if t is ast.Await or t is ast.UnaryOp:
+        target_expr = node.value if t is ast.Await else node.operand
+        return is_node_tainted(parsed, target_expr, tainted, safe_vars, active_func_args)
+
+    if t is ast.NamedExpr:
+        return is_node_tainted(parsed, node.value, tainted, safe_vars, active_func_args)
 
     if t is ast.Dict:
         for v in node.values:
-            if v is not None and is_node_tainted(parsed, v, tainted):
+            if v is not None and is_node_tainted(parsed, v, tainted, safe_vars, active_func_args):
                 return True
         return False
 
     if t is ast.List or t is ast.Tuple or t is ast.Set:
         for elt in node.elts:
-            if is_node_tainted(parsed, elt, tainted):
+            if is_node_tainted(parsed, elt, tainted, safe_vars, active_func_args):
                 return True
         return False
 
-    if t is ast.UnaryOp:
-        return is_node_tainted(parsed, node.operand, tainted)
-
     return False
+
+
+class TaintTracker:
+    """Tracks function-scoped variable taint and sanitization across pre-ordered AST events."""
+
+    __slots__ = ("parsed", "tainted_vars", "safe_vars", "active_func_args", "assign_taint", "_scope_stack")
+
+    def __init__(self, parsed: _ParsedSource, assign_taint: Optional[Dict[int, bool]] = None):
+        self.parsed = parsed
+        self.tainted_vars: Set[str] = set()
+        self.safe_vars: Set[str] = set()
+        self.active_func_args: AbstractSet[str] = _EMPTY_SET
+        self.assign_taint = assign_taint
+        self._scope_stack: List[Tuple[Set[str], Set[str], AbstractSet[str]]] = []
+
+    def enter_function(self, param_names: AbstractSet[str]) -> None:
+        self._scope_stack.append((set(self.tainted_vars), set(self.safe_vars), self.active_func_args))
+        # Nested functions inherit outer tainted variables, but sibling functions stay isolated.
+        if param_names:
+            self.active_func_args = self.active_func_args | param_names
+            self.tainted_vars.update(param_names)
+            self.safe_vars.difference_update(param_names)
+
+    def exit_function(self) -> None:
+        if self._scope_stack:
+            self.tainted_vars, self.safe_vars, self.active_func_args = self._scope_stack.pop()
+
+    def is_tainted(self, node: ast.AST) -> bool:
+        return is_node_tainted(
+            self.parsed,
+            node,
+            self.tainted_vars,
+            safe_vars=self.safe_vars,
+            active_func_args=self.active_func_args if self.parsed.func_count > 1 else None,
+        )
+
+    def is_name_tainted(self, name: str) -> bool:
+        if not name:
+            return False
+        if name in self.tainted_vars:
+            return True
+        if name in self.safe_vars:
+            return False
+        return is_user_input_name(
+            self.parsed,
+            name,
+            safe_vars=self.safe_vars,
+            active_func_args=self.active_func_args if self.parsed.func_count > 1 else None,
+        )
+
+    def handle_event(self, event_idx: int, tag: int, node: ast.AST, extra: object) -> bool:
+        """Process scope/assignment tags; returns True if the event was handled."""
+        if tag == _TAG_FUNC_ENTER:
+            self.enter_function(extra)  # type: ignore[arg-type]
+            return True
+        if tag == _TAG_FUNC_EXIT:
+            self.exit_function()
+            return True
+        if tag == _TAG_ASSIGN:
+            self._handle_assign(event_idx, node.targets, node.value, bool(extra))  # type: ignore[attr-defined]
+            return True
+        if tag == _TAG_ANNASSIGN:
+            self._handle_assign(event_idx, (node.target,), node.value, bool(extra))  # type: ignore[attr-defined]
+            return True
+        if tag == _TAG_AUGASSIGN:
+            self._handle_augassign(event_idx, node, bool(extra))  # type: ignore[arg-type]
+            return True
+        return False
+
+    def _eval_rhs_taint(self, event_idx: int, value: ast.AST) -> bool:
+        if self.assign_taint is not None:
+            is_t = self.assign_taint.get(event_idx)
+            if is_t is None:
+                is_t = self.is_tainted(value)
+                self.assign_taint[event_idx] = is_t
+            return is_t
+        return self.is_tainted(value)
+
+    def _handle_assign(self, event_idx: int, targets, value: ast.AST, in_branch: bool) -> None:
+        if not self.parsed.can_have_taint and not self.tainted_vars and not self.safe_vars:
+            return
+        is_t = self._eval_rhs_taint(event_idx, value)
+        for target in targets:
+            var_name = extract_var_name(target)
+            if not var_name:
+                continue
+            if is_t:
+                self.tainted_vars.add(var_name)
+                self.safe_vars.discard(var_name)
+            elif not in_branch:
+                self.tainted_vars.discard(var_name)
+                self.safe_vars.add(var_name)
+
+    def _handle_augassign(self, event_idx: int, node: ast.AugAssign, in_branch: bool) -> None:
+        if not self.parsed.can_have_taint and not self.tainted_vars:
+            return
+        if self._eval_rhs_taint(event_idx, node.value):
+            var_name = extract_var_name(node.target)
+            if var_name:
+                self.tainted_vars.add(var_name)
+                self.safe_vars.discard(var_name)
 
 
 def track_tainted_assign(
@@ -700,9 +1013,8 @@ def extract_call_arg(
         return node.args[0]
     if node.keywords:
         for kw in node.keywords:
-            if kw.arg in kw_names or (allow_none_kw and not kw.arg):
+            if kw.arg in kw_names or (allow_none_kw and kw.arg is None):
                 return kw.value
-        return node.keywords[0].value
     return None
 
 
@@ -724,13 +1036,17 @@ def find_tainted_binop_child(
     parsed: _ParsedSource,
     node: ast.AST,
     tainted_vars: AbstractSet[str],
+    safe_vars: AbstractSet[str] = _EMPTY_SET,
+    active_func_args: Optional[AbstractSet[str]] = None,
 ) -> Optional[ast.AST]:
     """Find the first tainted leaf expression inside a BinOp tree."""
     if isinstance(node, ast.BinOp):
-        return find_tainted_binop_child(parsed, node.left, tainted_vars) or find_tainted_binop_child(
-            parsed, node.right, tainted_vars
+        return find_tainted_binop_child(
+            parsed, node.left, tainted_vars, safe_vars, active_func_args
+        ) or find_tainted_binop_child(
+            parsed, node.right, tainted_vars, safe_vars, active_func_args
         )
-    if is_node_tainted(parsed, node, tainted_vars):
+    if is_node_tainted(parsed, node, tainted_vars, safe_vars=safe_vars, active_func_args=active_func_args):
         return node
     return None
 

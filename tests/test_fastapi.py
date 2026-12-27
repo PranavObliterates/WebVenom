@@ -1,11 +1,10 @@
 """Tests for FastAPI application scanning."""
-import pytest
 from fastapi import FastAPI
 from starlette.middleware.cors import CORSMiddleware
 from security_scanner.core.scanner import scan_app
 from security_scanner.core.route_discovery import discover_fastapi_routes
 from security_scanner.analyzers.a05_security_misconfiguration import check_fastapi_config
-from security_scanner.models.finding import VulnerabilityType, Severity
+from security_scanner.models.finding import VulnerabilityType
 
 
 def create_vuln_fastapi_app():
@@ -80,3 +79,21 @@ def test_scan_fastapi_app():
     assert VulnerabilityType.COMMAND_INJECTION in vuln_types
     assert VulnerabilityType.DEBUG_MODE in vuln_types
     assert VulnerabilityType.CORS_MISCONFIGURATION in vuln_types
+
+
+def test_fastapi_mounted_routes_and_multi_cookie_dast():
+    from fastapi import APIRouter, Response
+
+    app = FastAPI(title="MountedFastAPI", debug=False)
+    router = APIRouter(prefix="/v1")
+
+    @router.get("/cookies")
+    def set_cookies(response: Response):
+        response.set_cookie("safe", "1", httponly=True, secure=True, samesite="Lax")
+        response.set_cookie("insecure", "2", samesite=None)
+        return {"ok": True}
+
+    app.include_router(router)
+    result = scan_app(app, dynamic=True)
+    cookie_findings = [f for f in result.findings if f.vuln_type == VulnerabilityType.INSECURE_COOKIE]
+    assert len(cookie_findings) == 3

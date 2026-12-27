@@ -4,22 +4,25 @@ import re
 from typing import Dict, List, Optional, Set
 from .base import (
     BaseAnalyzer,
+    TaintTracker,
     _ParsedSource,
     _SINK_XSS,
     _TAG_ASSIGN,
+    _TAG_ANNASSIGN,
+    _TAG_AUGASSIGN,
     _TAG_BINOP,
     _TAG_CALL,
     _TAG_JOINEDSTR,
+    extract_call_arg,
+    extract_const_str,
     extract_var_name,
     find_tainted_binop_child,
-    is_node_tainted,
-    is_user_input_name,
     reconstruct_binop_string,
-    track_tainted_assign,
 )
 from ..models.finding import Finding, Severity, VulnerabilityType
 
 HTML_TAG_PATTERN = re.compile(r"<[a-zA-Z][^>]*>")
+_RTS_KW_ARGS = frozenset(("source", "template_string", "template"))
 
 
 def _make_finding(endpoint: str, file_path: str, line: int, code: str, variable: str, context: str) -> Finding:
@@ -41,6 +44,7 @@ def _make_finding(endpoint: str, file_path: str, line: int, code: str, variable:
         fix_after=f'from markupsafe import escape\nreturn f"<h1>{{escape({variable})}}</h1>"',
         reference="https://cheatsheetseries.owasp.org/cheatsheets/Cross_Site_Scripting_Prevention_Cheat_Sheet.html",
         source="SAST",
+        cwe="CWE-79",
     )
 
 
@@ -65,14 +69,37 @@ def analyze_parsed(
     if not (parsed.sink_mask & _SINK_XSS):
         return
 
-    tainted_vars: Set[str] = set()
+    tracker = TaintTracker(parsed, assign_taint)
+    html_vars: Set[str] = set()
     events = parsed.events
     n = len(events)
     i = 0
     while i < n:
-        tag, node, end_idx = events[i]
-        if tag == _TAG_ASSIGN:
-            track_tainted_assign(parsed, i, node, tainted_vars, assign_taint)
+        tag, node, end_idx, extra = events[i]
+        if tag == _TAG_ASSIGN or tag == _TAG_ANNASSIGN:
+            val = node.value
+            const_val = extract_const_str(val, "")
+            targets = node.targets if tag == _TAG_ASSIGN else (node.target,)
+            for t in targets:
+                vname = extract_var_name(t)
+                if vname:
+                    if const_val is not None and HTML_TAG_PATTERN.search(const_val):
+                        html_vars.add(vname)
+                    elif const_val is not None:
+                        html_vars.discard(vname)
+            tracker.handle_event(i, tag, node, extra)
+        elif tag == _TAG_AUGASSIGN:
+            if type(node.op) is ast.Add:
+                target_name = extract_var_name(node.target)
+                if target_name in html_vars and tracker.is_tainted(node.value) and type(node.value) is not ast.BinOp:
+                    var_name = extract_var_name(node.value) or "input"
+                    findings.append(_make_finding(
+                        endpoint, file_path, node.lineno, parsed.get_line_text(node.lineno),
+                        var_name, "augmented concatenation with HTML tags"
+                    ))
+            tracker.handle_event(i, tag, node, extra)
+        elif tracker.handle_event(i, tag, node, extra):
+            pass
         elif tag == _TAG_JOINEDSTR:
             const_parts: List[str] = []
             for value in node.values:
@@ -86,8 +113,8 @@ def analyze_parsed(
                 for value in node.values:
                     if type(value) is ast.FormattedValue:
                         var_name = extract_var_name(value.value)
-                        if is_node_tainted(parsed, value.value, tainted_vars) or (
-                            var_name and is_user_input_name(parsed, var_name)
+                        if tracker.is_tainted(value.value) or (
+                            var_name and tracker.is_name_tainted(var_name)
                         ):
                             has_taint = True
                             culprit_var = var_name or culprit_var
@@ -101,7 +128,10 @@ def analyze_parsed(
             if op_t is ast.Add:
                 full_string = reconstruct_binop_string(node, "")
                 if HTML_TAG_PATTERN.search(full_string):
-                    tainted_node = find_tainted_binop_child(parsed, node, tainted_vars)
+                    active_args = tracker.active_func_args if parsed.func_count > 1 else None
+                    tainted_node = find_tainted_binop_child(
+                        parsed, node, tracker.tainted_vars, tracker.safe_vars, active_args
+                    )
                     if tainted_node is not None:
                         var_name = extract_var_name(tainted_node) or "input"
                         findings.append(_make_finding(
@@ -111,70 +141,75 @@ def analyze_parsed(
                         i = end_idx
                         continue
             elif op_t is ast.Mod:
-                if type(node.left) is ast.Constant and isinstance(node.left.value, str):
-                    if HTML_TAG_PATTERN.search(node.left.value) and is_node_tainted(
-                        parsed, node.right, tainted_vars
-                    ):
-                        var_name = extract_var_name(node.right) or "input"
-                        findings.append(_make_finding(
-                            endpoint, file_path, node.lineno, parsed.get_line_text(node.lineno),
-                            var_name, "% formatting with HTML tags"
-                        ))
-                        i = end_idx
-                        continue
+                left_str = extract_const_str(node.left, "")
+                if left_str is not None and HTML_TAG_PATTERN.search(left_str) and tracker.is_tainted(node.right):
+                    var_name = extract_var_name(node.right) or "input"
+                    findings.append(_make_finding(
+                        endpoint, file_path, node.lineno, parsed.get_line_text(node.lineno),
+                        var_name, "% formatting with HTML tags"
+                    ))
+                    i = end_idx
+                    continue
         elif tag == _TAG_CALL:
             fn = node.func
             if type(fn) is ast.Attribute and fn.attr == "format":
-                if type(fn.value) is ast.Constant and isinstance(fn.value.value, str):
-                    if HTML_TAG_PATTERN.search(fn.value.value):
-                        flagged = False
-                        for arg in node.args:
-                            if is_node_tainted(parsed, arg, tainted_vars):
-                                var_name = extract_var_name(arg) or "input"
-                                findings.append(_make_finding(
-                                    endpoint, file_path, node.lineno, parsed.get_line_text(node.lineno),
-                                    var_name, "str.format() with HTML tags"
-                                ))
-                                flagged = True
-                                break
-                        if flagged:
-                            i = end_idx
-                            continue
-                        for kw in node.keywords:
-                            if is_node_tainted(parsed, kw.value, tainted_vars):
-                                var_name = kw.arg or "input"
-                                findings.append(_make_finding(
-                                    endpoint, file_path, node.lineno, parsed.get_line_text(node.lineno),
-                                    var_name, "str.format() with HTML tags"
-                                ))
-                                flagged = True
-                                break
-                        if flagged:
-                            i = end_idx
-                            continue
-            if _is_render_template_string(node) and node.args:
-                arg = node.args[0]
-                if is_node_tainted(parsed, arg, tainted_vars):
-                    var_name = extract_var_name(arg) or "input"
-                    findings.append(_make_finding(
-                        endpoint, file_path, node.lineno, parsed.get_line_text(node.lineno),
-                        var_name, "render_template_string with user input"
-                    ))
-                elif type(arg) is ast.Name:
-                    if is_user_input_name(parsed, arg.id):
+                fmt_str = extract_const_str(fn.value, "")
+                if fmt_str is not None and HTML_TAG_PATTERN.search(fmt_str):
+                    flagged = False
+                    for arg in node.args:
+                        if tracker.is_tainted(arg):
+                            var_name = extract_var_name(arg) or "input"
+                            findings.append(_make_finding(
+                                endpoint, file_path, node.lineno, parsed.get_line_text(node.lineno),
+                                var_name, "str.format() with HTML tags"
+                            ))
+                            flagged = True
+                            break
+                    if flagged:
+                        i = end_idx
+                        continue
+                    for kw in node.keywords:
+                        if tracker.is_tainted(kw.value):
+                            var_name = kw.arg or "input"
+                            findings.append(_make_finding(
+                                endpoint, file_path, node.lineno, parsed.get_line_text(node.lineno),
+                                var_name, "str.format() with HTML tags"
+                            ))
+                            flagged = True
+                            break
+                    if flagged:
+                        i = end_idx
+                        continue
+            if _is_render_template_string(node):
+                arg = extract_call_arg(node, _RTS_KW_ARGS)
+                if arg is not None:
+                    flagged_rts = False
+                    if tracker.is_tainted(arg):
+                        var_name = extract_var_name(arg) or "input"
+                        findings.append(_make_finding(
+                            endpoint, file_path, node.lineno, parsed.get_line_text(node.lineno),
+                            var_name, "render_template_string with user input"
+                        ))
+                        flagged_rts = True
+                    elif type(arg) is ast.Name and tracker.is_name_tainted(arg.id):
                         findings.append(_make_finding(
                             endpoint, file_path, node.lineno, parsed.get_line_text(node.lineno),
                             arg.id, "render_template_string with user input variable"
                         ))
-                elif type(arg) is ast.JoinedStr:
-                    for value in arg.values:
-                        if type(value) is ast.FormattedValue:
-                            var_name = extract_var_name(value.value)
-                            if var_name and is_user_input_name(parsed, var_name):
-                                findings.append(_make_finding(
-                                    endpoint, file_path, node.lineno, parsed.get_line_text(node.lineno),
-                                    var_name, "render_template_string with user input in f-string"
-                                ))
+                        flagged_rts = True
+                    elif type(arg) is ast.JoinedStr:
+                        for value in arg.values:
+                            if type(value) is ast.FormattedValue:
+                                var_name = extract_var_name(value.value)
+                                if var_name and tracker.is_name_tainted(var_name):
+                                    findings.append(_make_finding(
+                                        endpoint, file_path, node.lineno, parsed.get_line_text(node.lineno),
+                                        var_name, "render_template_string with user input in f-string"
+                                    ))
+                                    flagged_rts = True
+                    if flagged_rts:
+                        i = end_idx
+                        continue
         i += 1
 
 

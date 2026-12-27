@@ -6,7 +6,6 @@ code patterns and apps.
 
 Run with: python -m scripts.evaluate_django
 """
-import os
 import sqlite3
 import django
 from django.conf import settings as django_settings
@@ -38,7 +37,6 @@ if not django_settings.configured:
     django.setup()
 
 from django.http import HttpResponse
-from django.test import Client as DjangoClient
 from django.urls import path
 from django.utils.html import escape as django_escape
 from security_scanner.analyzers.a03_sql_injection import SQLInjectionAnalyzer
@@ -270,7 +268,8 @@ def _build_dast_vulnerable_django_app():
         return HttpResponse(template.render(Context({})))
 
     def vuln_pickle(request):
-        import pickle, base64
+        import base64
+        import pickle
         data = request.GET.get("q", "")
         if data:
             try:

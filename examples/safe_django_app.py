@@ -6,7 +6,7 @@ It should produce zero code-level vulnerability findings.
 
 Usage:
     from examples.safe_django_app import application
-    from security_scanner import scan_app
+    from webvenom import scan_app
     result = scan_app(application, framework="django")
 """
 import os

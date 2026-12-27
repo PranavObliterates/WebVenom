@@ -1,23 +1,23 @@
 name: Feature Request / New Rule
-description: Suggest a new OWASP Top 10 rule, framework support, or analyzer improvement.
+description: Suggest an OWASP rule, framework enhancement, or CLI improvement.
 labels: ["enhancement"]
 body:
   - type: markdown
     attributes:
       value: |
-        Have an idea for a new security check or analyzer? Let us know below!
+        Propose a new analyzer rule, framework integration, or scanner improvement.
   - type: input
     id: vuln-name
     attributes:
-      label: Vulnerability Name / OWASP Category
-      placeholder: e.g., A07:2021 Weak JWT Algorithm Detection
+      label: Rule / Feature Name
+      placeholder: "e.g., A07:2021 Weak JWT Algorithm Detection"
     validations:
       required: true
   - type: textarea
     id: problem-description
     attributes:
-      label: Vulnerable Pattern
-      description: Explain the code pattern that represents a security risk.
+      label: Vulnerable Pattern or Use Case
+      description: Describe the code pattern or behavior to detect or support.
       placeholder: |
         jwt.decode(token, key, algorithms=["none"])
       render: python
@@ -26,8 +26,8 @@ body:
   - type: textarea
     id: remediation-pattern
     attributes:
-      label: Recommended Remediation
-      description: What is the secure code pattern or fix recommendation?
+      label: Expected Finding / Remediation
+      description: Describe the expected finding details and recommended remediation.
       placeholder: |
         jwt.decode(token, key, algorithms=["HS256"])
       render: python

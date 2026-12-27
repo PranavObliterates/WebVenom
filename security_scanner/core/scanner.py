@@ -1,14 +1,18 @@
 """Main scanner orchestrator — ties everything together."""
 import logging
-import re
 import time
-from typing import List
+from typing import Any, Dict, List
 from ..models.finding import Finding
 from ..models.scan_result import ScanResult
-from .route_discovery import discover_flask_routes, discover_django_routes, discover_fastapi_routes
+from .route_discovery import (
+    _is_third_party_path,
+    discover_django_routes,
+    discover_fastapi_routes,
+    discover_flask_routes,
+)
 from ..analyzers import analyze_route
 from ..analyzers.a05_security_misconfiguration import check_flask_config, check_django_config, check_fastapi_config
-from ..dynamic.payload_tester import run_dast_tests, run_django_dast_tests, run_fastapi_dast_tests
+from ..dynamic.payload_tester import _safe_path, run_dast_tests, run_django_dast_tests, run_fastapi_dast_tests
 from ..dynamic.response_analyzer import (
     check_security_headers,
     check_cookie_security,
@@ -17,7 +21,64 @@ from ..dynamic.response_analyzer import (
 from ..analyzers.a06_vulnerable_components import audit_dependencies
 
 logger = logging.getLogger(__name__)
-_FASTAPI_PATH_PARAM_RE = re.compile(r"\{(\w+)\}")
+
+
+def _extract_response_headers(response, *, is_django: bool = False) -> Dict[str, Any]:
+    """Build a header dict preserving all Set-Cookie values across Flask, Django, and FastAPI."""
+    if is_django:
+        headers: Dict[str, Any] = dict(response.items()) if hasattr(response, "items") else {}
+        cookies = getattr(response, "cookies", None)
+        if cookies:
+            cookie_headers = [m.OutputString() for m in cookies.values()]
+            if cookie_headers:
+                headers["Set-Cookie"] = cookie_headers
+        return headers
+
+    raw_headers = getattr(response, "headers", None)
+    if raw_headers is None:
+        return {}
+    headers = dict(raw_headers)
+    if hasattr(raw_headers, "getlist"):
+        cookie_list = raw_headers.getlist("Set-Cookie")
+        if cookie_list:
+            headers.pop("set-cookie", None)
+            headers["Set-Cookie"] = cookie_list
+    elif hasattr(raw_headers, "get_list"):
+        try:
+            cookie_list = raw_headers.get_list("set-cookie", split_commas=False)
+        except TypeError:
+            cookie_list = raw_headers.get_list("set-cookie")
+        if cookie_list:
+            headers.pop("set-cookie", None)
+            headers["Set-Cookie"] = cookie_list
+    return headers
+
+
+def _run_passive_response_checks(
+    client,
+    routes,
+    result: ScanResult,
+    *,
+    is_django: bool = False,
+    debug_enabled: bool = False,
+) -> None:
+    """Inspect headers, cookies, and hardening on the first reachable GET-capable route."""
+    candidate_routes = [r for r in routes if not r.methods or "GET" in r.methods] or routes
+    for route in candidate_routes[:3]:
+        try:
+            clean_path = _safe_path(route.path)
+            response = client.get(clean_path)
+            headers = _extract_response_headers(response, is_django=is_django)
+            result.findings.extend(check_security_headers(headers, route.path))
+            result.findings.extend(check_cookie_security(headers, route.path))
+            result.findings.extend(check_response_hardening(headers, route.path))
+            result.routes_tested += 1
+            break
+        except Exception as exc:
+            result.warnings.append(f"DAST response check skipped for {route.path}: {exc}")
+            if debug_enabled:
+                logger.debug("DAST response check skipped for %s", route.path, exc_info=True)
+            continue
 
 
 def scan_app(
@@ -55,7 +116,7 @@ def scan_app(
     debug_enabled = logger.isEnabledFor(logging.DEBUG)
 
     # Detect framework
-    detected_framework = _detect_framework(app) if framework == "auto" else framework
+    detected_framework = _detect_framework(app) if framework == "auto" else framework.lower()
     result = ScanResult(app_name=_get_app_name(app))
 
     # Step 1: Discover routes (skip reading source of third-party packages)
@@ -84,7 +145,7 @@ def scan_app(
         if not src:
             continue
         fp = route.file_path
-        if fp and ("site-packages" in fp or "dist-packages" in fp):
+        if _is_third_party_path(fp):
             continue
 
         if debug_enabled:
@@ -113,59 +174,25 @@ def scan_app(
         try:
             if detected_framework == "flask":
                 findings_extend(run_dast_tests(app, routes, active=active_dast))
-
-                client = app.test_client()
-                for route in routes[:3]:
-                    try:
-                        clean_path = route.path.split("<")[0].rstrip("/") or "/"
-                        response = client.get(clean_path)
-                        headers = dict(response.headers)
-                        findings_extend(check_security_headers(headers, route.path))
-                        findings_extend(check_cookie_security(headers, route.path))
-                        findings_extend(check_response_hardening(headers, route.path))
-                        result.routes_tested += 1
-                        break
-                    except (KeyError, RuntimeError, TypeError, ValueError) as exc:
-                        result.warnings.append(f"DAST response check skipped for {route.path}: {exc}")
-                        continue
+                _run_passive_response_checks(
+                    app.test_client(), routes, result, is_django=False, debug_enabled=debug_enabled
+                )
 
             elif detected_framework == "django":
                 findings_extend(run_django_dast_tests(routes, active=active_dast))
-
                 from django.test import Client as DjangoClient
-                client = DjangoClient()
-                for route in routes[:3]:
-                    try:
-                        clean_path = route.path.split("<")[0].rstrip("/") or "/"
-                        response = client.get(clean_path)
-                        headers = dict(response.items()) if hasattr(response, "items") else {}
-                        findings_extend(check_security_headers(headers, route.path))
-                        findings_extend(check_response_hardening(headers, route.path))
-                        result.routes_tested += 1
-                        break
-                    except (KeyError, RuntimeError, TypeError, ValueError) as exc:
-                        result.warnings.append(f"DAST response check skipped for {route.path}: {exc}")
-                        continue
+                _run_passive_response_checks(
+                    DjangoClient(), routes, result, is_django=True, debug_enabled=debug_enabled
+                )
 
             elif detected_framework == "fastapi":
                 findings_extend(run_fastapi_dast_tests(app, routes, active=active_dast))
-
                 try:
                     from fastapi.testclient import TestClient
-                    client = TestClient(app)
-                    for route in routes[:3]:
-                        try:
-                            clean_path = _FASTAPI_PATH_PARAM_RE.sub("1", route.path)
-                            response = client.get(clean_path)
-                            headers = dict(response.headers)
-                            findings_extend(check_security_headers(headers, route.path))
-                            findings_extend(check_cookie_security(headers, route.path))
-                            findings_extend(check_response_hardening(headers, route.path))
-                            result.routes_tested += 1
-                            break
-                        except (KeyError, RuntimeError, TypeError, ValueError) as exc:
-                            result.warnings.append(f"DAST response check skipped for {route.path}: {exc}")
-                            continue
+                    with TestClient(app) as client:
+                        _run_passive_response_checks(
+                            client, routes, result, is_django=False, debug_enabled=debug_enabled
+                        )
                 except (ImportError, RuntimeError, TypeError) as exc:
                     result.warnings.append(f"FastAPI DAST unavailable: {exc}")
 
@@ -202,6 +229,10 @@ def _detect_framework(app) -> str:
         return "django"
     elif "fastapi" in module or "starlette" in module:
         return "fastapi"
+    elif hasattr(app, "url_map") and hasattr(app, "view_functions"):
+        return "flask"
+    elif hasattr(app, "routes") and hasattr(app, "router"):
+        return "fastapi"
     else:
         raise ValueError(
             f"Cannot detect framework from {type(app).__name__} ({module}). "
@@ -222,7 +253,7 @@ def _get_app_name(app) -> str:
 
 
 def _deduplicate(findings: List[Finding]) -> List[Finding]:
-    """Remove duplicate findings (same type + endpoint + line + source)."""
+    """Remove duplicate findings (same type + endpoint + line + snippet + source + rule_id)."""
     if len(findings) <= 1:
         return findings
     seen = set()
@@ -230,7 +261,7 @@ def _deduplicate(findings: List[Finding]) -> List[Finding]:
     unique = []
     append = unique.append
     for f in findings:
-        key = (f.vuln_type, f.endpoint, f.line, f.code_snippet, f.source)
+        key = (f.vuln_type, f.endpoint, f.line, f.code_snippet, f.source, f.rule_id)
         if key not in seen:
             seen_add(key)
             append(f)

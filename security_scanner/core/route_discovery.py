@@ -52,7 +52,10 @@ def _extract_func_source_cached(
 
 
 def _is_third_party_path(path: Optional[str]) -> bool:
-    return bool(path and ("site-packages" in path or "dist-packages" in path))
+    if not path:
+        return False
+    parts = path.replace("\\", "/").split("/")
+    return "site-packages" in parts or "dist-packages" in parts
 
 
 def _get_file_stat(
@@ -81,58 +84,57 @@ def _extract_source_and_file(
     if cached is not None:
         return cached
 
-    file_path: Optional[str] = None
-    try:
-        file_path = inspect.getfile(target_obj)
-    except (OSError, TypeError):
-        file_path = None
-
     unwrapped = inspect.unwrap(target_obj) if hasattr(target_obj, "__wrapped__") else target_obj
 
-    if skip_third_party_source and _is_third_party_path(file_path):
-        if unwrapped is target_obj:
-            res = (None, file_path)
-            func_cache[obj_id] = res
-            return res
+    file_path: Optional[str] = None
+    if unwrapped is not target_obj:
         try:
-            unwrapped_file = inspect.getfile(unwrapped)
+            file_path = inspect.getfile(unwrapped)
         except (OSError, TypeError):
-            unwrapped_file = None
-        if _is_third_party_path(unwrapped_file):
-            res = (None, file_path)
-            func_cache[obj_id] = res
-            return res
+            file_path = None
+    if file_path is None:
+        try:
+            file_path = inspect.getfile(target_obj)
+        except (OSError, TypeError):
+            file_path = None
+
+    if skip_third_party_source and _is_third_party_path(file_path):
+        res = (None, file_path)
+        func_cache[obj_id] = res
+        return res
 
     # Fast path: extract block from cached file lines using __code__ line offset
     code = getattr(unwrapped, "__code__", None)
     if code is not None and inspect.isfunction(unwrapped):
         target_file = code.co_filename
         if skip_third_party_source and _is_third_party_path(target_file):
-            res = (None, file_path or target_file)
+            res = (None, target_file or file_path)
             func_cache[obj_id] = res
             return res
         meta = _get_file_stat(target_file, file_stat_cache)
         if meta is not None:
             src = _extract_func_source_cached(target_file, meta[0], meta[1], code.co_firstlineno)
             if src is not None:
-                res = (src, file_path or target_file)
+                res = (src, target_file or file_path)
                 func_cache[obj_id] = res
                 return res
 
     # Standard inspect fallback (class-based views, dynamic/exec functions, etc.)
-    try:
-        source = inspect.getsource(target_obj)
-        if file_path is None:
-            file_path = inspect.getfile(target_obj)
-    except (OSError, TypeError):
+    source: Optional[str] = None
+    resolved_file = file_path
+    candidates = (unwrapped, target_obj) if unwrapped is not target_obj else (target_obj,)
+    for cand in candidates:
         try:
-            source = inspect.getsource(unwrapped)
-            file_path = inspect.getfile(unwrapped)
+            source = inspect.getsource(cand)
+            try:
+                resolved_file = inspect.getfile(cand)
+            except (OSError, TypeError):
+                pass
+            break
         except (OSError, TypeError):
-            source = None
-            file_path = None
+            continue
 
-    res = (source, file_path)
+    res = (source, resolved_file)
     func_cache[obj_id] = res
     return res
 
@@ -155,15 +157,21 @@ def discover_flask_routes(app, *, skip_third_party_source: bool = False) -> List
         if view_func is None:
             continue
 
+        view_class = getattr(view_func, "view_class", None)
+        actual_func = view_class if view_class is not None else view_func
+
         source, file_path = _extract_source_and_file(
-            view_func, func_cache, file_stat_cache, skip_third_party_source=skip_third_party_source
+            actual_func, func_cache, file_stat_cache, skip_third_party_source=skip_third_party_source
         )
+
+        func_name = getattr(actual_func, "__name__", type(actual_func).__name__)
+        methods = sorted((rule.methods or set()) - _IGNORED_HTTP_METHODS)
 
         routes.append(RouteInfo(
             path=rule.rule,
-            methods=sorted(rule.methods - _IGNORED_HTTP_METHODS),
+            methods=methods,
             view_function=view_func,
-            view_function_name=view_func.__name__,
+            view_function_name=func_name,
             file_path=file_path,
             source_code=source,
         ))
@@ -217,7 +225,7 @@ def discover_django_routes(urlconf=None, *, skip_third_party_source: bool = Fals
                 else:
                     methods = ["GET", "POST"]
 
-                func_name = getattr(actual_func, "__name__", str(actual_func))
+                func_name = getattr(actual_func, "__name__", type(actual_func).__name__)
 
                 routes.append(RouteInfo(
                     path=path,
@@ -242,31 +250,50 @@ def discover_fastapi_routes(app, *, skip_third_party_source: bool = False) -> Li
     func_cache: Dict[int, Tuple[Optional[str], Optional[str]]] = {}
     file_stat_cache: Dict[str, Optional[Tuple[int, int]]] = {}
 
-    for route in getattr(app, "routes", ()):
-        endpoint = getattr(route, "endpoint", None)
-        path = getattr(route, "path", None)
-        if not endpoint or not path:
-            continue
-        if path in ("/docs", "/redoc", "/openapi.json"):
-            continue
+    def _walk_routes(route_list, prefix: str = "") -> None:
+        for route in route_list:
+            sub_routes = getattr(route, "routes", None)
+            raw_path = getattr(route, "path", None) or ""
+            inc_prefix = ""
+            if sub_routes is None:
+                orig_router = getattr(route, "original_router", None)
+                if orig_router is not None:
+                    sub_routes = getattr(orig_router, "routes", None)
+                    inc_prefix = getattr(getattr(route, "include_context", None), "prefix", "") or ""
 
-        source, file_path = _extract_source_and_file(
-            endpoint, func_cache, file_stat_cache, skip_third_party_source=skip_third_party_source
-        )
+            combined_prefix = f"{prefix.rstrip('/')}{inc_prefix}" if inc_prefix else prefix
+            full_path = f"{combined_prefix.rstrip('/')}{raw_path}" if combined_prefix else raw_path
+            if full_path and not full_path.startswith("/"):
+                full_path = "/" + full_path
 
-        methods = getattr(route, "methods", None)
-        if methods:
-            clean_methods = sorted(set(methods) - _IGNORED_HTTP_METHODS)
-        else:
-            clean_methods = ["GET"]
+            endpoint = getattr(route, "endpoint", None)
+            if sub_routes is not None and endpoint is None:
+                _walk_routes(sub_routes, full_path or combined_prefix)
+                continue
 
-        routes.append(RouteInfo(
-            path=path,
-            methods=clean_methods,
-            view_function=endpoint,
-            view_function_name=getattr(endpoint, "__name__", str(endpoint)),
-            file_path=file_path,
-            source_code=source,
-        ))
+            if not endpoint or not full_path:
+                continue
+            if full_path in ("/docs", "/docs/oauth2-redirect", "/redoc", "/openapi.json"):
+                continue
 
+            source, file_path = _extract_source_and_file(
+                endpoint, func_cache, file_stat_cache, skip_third_party_source=skip_third_party_source
+            )
+
+            methods = getattr(route, "methods", None)
+            if methods:
+                clean_methods = sorted(set(methods) - _IGNORED_HTTP_METHODS)
+            else:
+                clean_methods = ["GET"]
+
+            routes.append(RouteInfo(
+                path=full_path,
+                methods=clean_methods,
+                view_function=endpoint,
+                view_function_name=getattr(endpoint, "__name__", type(endpoint).__name__),
+                file_path=file_path,
+                source_code=source,
+            ))
+
+    _walk_routes(getattr(app, "routes", ()))
     return routes

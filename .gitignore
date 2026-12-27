@@ -1,7 +1,10 @@
+# Byte-compiled / optimized / DLL files
 __pycache__/
 *.py[cod]
 *$py.class
 *.so
+
+# Distribution / packaging
 .Python
 build/
 develop-eggs/
@@ -21,9 +24,10 @@ share/python-wheels/
 *.egg
 MANIFEST
 
-# Virtual environments
+# Virtual environments & env files
 .env
-.venv
+.env.*
+.venv/
 env/
 venv/
 ENV/
@@ -32,16 +36,46 @@ venv.bak/
 
 # SQLite databases
 *.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.sqlite
 *.sqlite3
 
-# Test artifacts
+# Test, coverage, and linter caches
 .pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.tox/
+.nox/
 .coverage
+.coverage.*
+coverage.xml
 htmlcov/
+junit.xml
+pytestdebug.log
 
-# Local reports
+# Local scan reports
 *.pdf
+*.sarif
+*.sarif.json
 demo_report.*
+report.html
+report.json
+flask_report.html
+django_report.html
+dast.json
+*_report.html
+*_report.json
+
+# Editor and OS files
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
 
 # Agent artifacts
 .agents/

@@ -1,6 +1,6 @@
 # Contributing to WebVenom
 
-Thank you for your interest in contributing to WebVenom! This project aims to provide high-accuracy, zero-noise SAST and DAST analysis for Python web applications.
+Contributions to WebVenom's static analyzers, DAST checks, CLI, reporting, and tests are welcome.
 
 ## Development Setup
 
@@ -13,13 +13,13 @@ Thank you for your interest in contributing to WebVenom! This project aims to pr
 2. Create and activate a virtual environment:
    ```bash
    python -m venv .venv
-   # On Windows:
+   # Windows:
    .venv\Scripts\activate
-   # On Linux/macOS:
+   # Linux/macOS:
    source .venv/bin/activate
    ```
 
-3. Install WebVenom in editable mode with development dependencies:
+3. Install WebVenom in editable mode with development, framework, and lint dependencies:
    ```bash
    pip install -e ".[dev]"
    ```
@@ -30,10 +30,11 @@ Thank you for your interest in contributing to WebVenom! This project aims to pr
    playwright install chromium
    ```
 
-## Running Tests
+## Running Checks
 
-Run the full pytest suite:
+Run the full test suite and linter:
 ```bash
+ruff check .
 pytest
 ```
 
@@ -44,7 +45,7 @@ pytest tests/test_cli.py
 pytest tests/test_scanner.py
 ```
 
-Run framework benchmark evaluations:
+Run framework evaluation scripts:
 ```bash
 python -m scripts.evaluate_flask
 python -m scripts.evaluate_django
@@ -53,16 +54,16 @@ python -m scripts.evaluate_fastapi
 
 ## Adding a New Analyzer
 
-WebVenom organizes SAST analyzers in `security_scanner/analyzers/` named according to OWASP Top 10 categories (e.g., `a01_path_traversal.py`, `a03_sql_injection.py`):
+WebVenom organizes SAST analyzers in `security_scanner/analyzers/` by OWASP Top 10 category (e.g., `a01_path_traversal.py`, `a03_sql_injection.py`):
 
-1. **Inherit from Base Analyzer**: Analyzers traverse the Python Abstract Syntax Tree (AST) using `ast.NodeVisitor`.
-2. **Identify Sources and Sinks**: Trace user-controllable input (`request.args`, `request.form`, `request.json`, etc.) to dangerous sinks.
-3. **Account for Sanitization**: Recognize valid escaping or typing functions (e.g. `int()`, `html.escape()`, `secure_filename()`) to prevent false positives.
-4. **Register Analyzer**: Add your analyzer class to `security_scanner/core/scanner.py`.
-5. **Add Comprehensive Tests**: Include both vulnerable and safe code samples in `tests/` verifying that safe patterns are not flagged.
+1. **Reuse Shared AST Facts**: Add a sink bitmask constant (`_SINK_*`) and detection hook in `security_scanner/analyzers/base.py` so routes are parsed only once per scan.
+2. **Implement `analyze_parsed` & `BaseAnalyzer` Subclass**: Trace user-controllable sources (`request.args`, `request.form`, `request.GET`, FastAPI route parameters, etc.) to dangerous sinks using the shared taint helpers in `base.py`.
+3. **Handle Sanitizers**: Account for safe conversions and escaping functions (e.g., `int()`, `escape()`, `secure_filename()`, `url_for()`, `shlex.quote()`) to avoid false positives.
+4. **Register the Analyzer**: Wire `analyze_parsed` into `analyze_route()` and export the analyzer class in `security_scanner/analyzers/__init__.py`.
+5. **Add Tests**: Add both vulnerable and safe test cases under `tests/` verifying detection and zero false positives on sanitized code.
 
 ## Submitting Pull Requests
 
-- Keep PRs focused on a single feature, bug fix, or analyzer improvement.
-- Ensure all automated tests pass (`pytest`).
-- Describe the vulnerability pattern, CWE mapping, and remediation steps in your pull request description.
+- Keep pull requests focused on a single bug fix, analyzer rule, or feature.
+- Ensure `ruff check .`, `pytest`, and any affected evaluation scripts pass before opening a PR.
+- Document the vulnerability pattern, CWE/OWASP mapping, and remediation guidance when adding or changing rules.

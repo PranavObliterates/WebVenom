@@ -1,9 +1,11 @@
 """Command Line Interface for WebVenom."""
 import argparse
 import importlib
+import inspect
 import logging
 import os
 import sys
+from typing import Optional, Tuple
 
 logger = logging.getLogger(__name__)
 
@@ -62,11 +64,36 @@ class _LazyVersionAction(argparse.Action):
         parser.exit()
 
 
+def _split_target_spec(target: str) -> Tuple[str, Optional[str]]:
+    """Split optional ':attr_name' suffix while preserving Windows drive prefixes."""
+    if ":" in target and not os.path.exists(target):
+        parts = target.rsplit(":", 1)
+        is_win_drive = os.name == "nt" and len(parts[0]) == 1 and parts[0].isalpha()
+        if len(parts) == 2 and not is_win_drive and parts[1].isidentifier():
+            return parts[0], parts[1]
+    return target, None
+
+
+def _unwrap_factory(app_obj):
+    """Invoke zero-argument factory functions without calling WSGI/ASGI app instances."""
+    if (inspect.isfunction(app_obj) or inspect.ismethod(app_obj)) and not hasattr(app_obj, "wsgi_app"):
+        return app_obj()
+    return app_obj
+
+
 def load_cli_config(target: str = "") -> dict:
     """Load configuration from .webvenomrc, .pysecurerc, or pyproject.toml."""
-    target_dir = target if os.path.isdir(target) else os.path.dirname(os.path.abspath(target)) if os.path.isfile(target) else "."
-    search_dirs = [os.getcwd()]
-    if target_dir and target_dir not in search_dirs:
+    file_part, _ = _split_target_spec(target) if target else ("", None)
+    if file_part and os.path.isdir(file_part):
+        target_dir = os.path.abspath(file_part)
+    elif file_part and os.path.isfile(file_part):
+        target_dir = os.path.dirname(os.path.abspath(file_part))
+    else:
+        target_dir = os.getcwd()
+
+    cwd_abs = os.path.abspath(os.getcwd())
+    search_dirs = [cwd_abs]
+    if target_dir and os.path.normcase(target_dir) != os.path.normcase(cwd_abs):
         search_dirs.append(target_dir)
 
     for d in search_dirs:
@@ -76,7 +103,9 @@ def load_cli_config(target: str = "") -> dict:
                 try:
                     import json
                     with open(rc_path, "r", encoding="utf-8") as f:
-                        return json.load(f)
+                        data = json.load(f)
+                    if isinstance(data, dict):
+                        return data
                 except Exception:
                     logger.debug("Could not read config at %s", rc_path, exc_info=True)
 
@@ -98,7 +127,7 @@ def load_cli_config(target: str = "") -> dict:
 
 
 def load_app_from_path(app_target: str):
-    """Load Flask or Django app object from file path, directory, or module string.
+    """Load Flask, Django, or FastAPI app object from file path, directory, or module string.
 
     Supports:
         - "path/to/project_dir" (finds app.py, wsgi.py, manage.py)
@@ -115,12 +144,7 @@ def load_app_from_path(app_target: str):
     if cwd not in sys.path:
         sys.path.insert(0, cwd)
 
-    file_part, var_name = app_target, None
-    if ":" in app_target and not os.path.exists(app_target):
-        parts = app_target.rsplit(":", 1)
-        if len(parts) == 2 and parts[1].isidentifier():
-            file_part, var_name = parts[0], parts[1]
-
+    file_part, var_name = _split_target_spec(app_target)
     abs_path = os.path.abspath(file_part)
 
     # If target is a directory, resolve to an entry point file
@@ -163,10 +187,20 @@ def load_app_from_path(app_target: str):
         mod = importlib.util.module_from_spec(spec)
         previous_module = sys.modules.get(spec.name)
         sys.modules[spec.name] = mod
+        keep_module = False
         try:
             try:
                 logger.debug("Loading application module from %s", abs_path)
                 spec.loader.exec_module(mod)
+                django_conf = sys.modules.get("django.conf")
+                if django_conf is not None:
+                    dj_settings = getattr(django_conf, "settings", None)
+                    if (
+                        dj_settings is not None
+                        and getattr(dj_settings, "configured", False)
+                        and getattr(dj_settings, "ROOT_URLCONF", None) == spec.name
+                    ):
+                        keep_module = True
             except Exception as e:
                 # Check if this is a Django file requiring settings
                 if "DJANGO_SETTINGS_MODULE" in str(e) or not os.environ.get("DJANGO_SETTINGS_MODULE"):
@@ -184,17 +218,20 @@ def load_app_from_path(app_target: str):
                         logger.debug("Django application fallback failed for %s", abs_path, exc_info=True)
                 raise
         finally:
-            if previous_module is None:
-                sys.modules.pop(spec.name, None)
-            else:
-                sys.modules[spec.name] = previous_module
+            if not keep_module:
+                if previous_module is None:
+                    sys.modules.pop(spec.name, None)
+                else:
+                    sys.modules[spec.name] = previous_module
 
         if var_name:
             app_obj = getattr(mod, var_name, None)
         else:
-            app_obj = getattr(mod, "app", None) or getattr(mod, "application", None)
+            app_obj = getattr(mod, "app", None)
+            if app_obj is None:
+                app_obj = getattr(mod, "application", None)
 
-        if app_obj is None:
+        if app_obj is None and not var_name:
             # Check if this is a Django manage.py or contains DJANGO_SETTINGS_MODULE
             try:
                 with open(abs_path, "r", encoding="utf-8", errors="ignore") as f:
@@ -208,14 +245,12 @@ def load_app_from_path(app_target: str):
                     from django.core.wsgi import get_wsgi_application
                     return get_wsgi_application()
             except Exception:
-                pass
+                logger.debug("Django manage.py fallback failed for %s", abs_path, exc_info=True)
 
         if app_obj is None:
-            raise AttributeError(f"Could not find 'app' or 'application' object in '{file_part}'.")
-        # Handle factory functions like create_app()
-        if callable(app_obj) and not hasattr(app_obj, "route") and not hasattr(app_obj, "wsgi_app"):
-            app_obj = app_obj()
-        return app_obj
+            attr_desc = f"'{var_name}'" if var_name else "'app' or 'application'"
+            raise AttributeError(f"Could not find {attr_desc} object in '{file_part}'.")
+        return _unwrap_factory(app_obj)
 
     # If not a file/dir and input contains path separators or file extension, fail fast
     if not os.path.exists(abs_path) and ("/" in file_part or "\\" in file_part or file_part.endswith(".py")):
@@ -224,14 +259,18 @@ def load_app_from_path(app_target: str):
     # Try standard Python module import
     try:
         mod = importlib.import_module(file_part)
-        app_obj = getattr(mod, var_name or "app", None) or getattr(mod, "application", None)
-        if callable(app_obj) and not hasattr(app_obj, "route") and not hasattr(app_obj, "wsgi_app"):
-            app_obj = app_obj()
+        if var_name:
+            app_obj = getattr(mod, var_name, None)
+        else:
+            app_obj = getattr(mod, "app", None)
+            if app_obj is None:
+                app_obj = getattr(mod, "application", None)
         if app_obj is None:
-            raise AttributeError(f"Could not find 'app' or 'application' object in module '{file_part}'.")
-        return app_obj
+            attr_desc = f"'{var_name}'" if var_name else "'app' or 'application'"
+            raise AttributeError(f"Could not find {attr_desc} object in module '{file_part}'.")
+        return _unwrap_factory(app_obj)
     except Exception as e:
-        raise ImportError(f"Cannot load target '{app_target}': {e}")
+        raise ImportError(f"Cannot load target '{app_target}': {e}") from e
 
 
 def _emit_optional_reports(result, args, *, print_sarif_msg: bool, prompt_for_pdf_key: bool) -> None:
@@ -255,14 +294,12 @@ def _emit_optional_reports(result, args, *, print_sarif_msg: bool, prompt_for_pd
 def main(argv=None):
     if argv is None:
         argv = sys.argv[1:]
-
-    # Convenience: if user runs `pysecure app.py` instead of `pysecure scan app.py`
-    if argv and not argv[0].startswith("-") and argv[0] not in ("scan", "scan-url", "help"):
-        argv = ["scan"] + argv
+    else:
+        argv = list(argv)
 
     parser = argparse.ArgumentParser(
         prog="webvenom",
-        description="WebVenom (PySecure): Embedded SAST + DAST Security Scanner for Python Web Applications.",
+        description="WebVenom: Embedded SAST + DAST Security Scanner for Python Web Applications.",
     )
     parser.add_argument("--version", action=_LazyVersionAction)
 
@@ -341,7 +378,7 @@ def main(argv=None):
     scan_parser.add_argument(
         "--ignore",
         metavar="RULES",
-        help="Comma-separated list of vulnerability types or rule names to ignore (e.g. DEBUG_MODE,WEAK_CRYPTO)."
+        help="Comma-separated list of vulnerability types or rule IDs to ignore (e.g. DEBUG_MODE,WEAK_CRYPTO)."
     )
     scan_parser.add_argument(
         "--debug",
@@ -380,6 +417,22 @@ def main(argv=None):
         help="Log detailed crawl requests and show tracebacks for failures.",
     )
 
+    if argv and argv[0] == "help":
+        if len(argv) == 1:
+            parser.print_help()
+            sys.exit(0)
+        if argv[1] == "scan":
+            scan_parser.print_help()
+            sys.exit(0)
+        if argv[1] == "scan-url":
+            url_parser.print_help()
+            sys.exit(0)
+        parser.error(f"Unknown command: {argv[1]}")
+
+    # Convenience: if user runs `webvenom app.py` instead of `webvenom scan app.py`
+    if argv and not argv[0].startswith("-") and argv[0] not in ("scan", "scan-url", "help"):
+        argv = ["scan"] + argv
+
     args = parser.parse_args(argv)
 
     if not args.command:
@@ -408,6 +461,15 @@ def main(argv=None):
             print(f"[!] Error loading target app: {e}", file=sys.stderr)
             sys.exit(1)
 
+        dep_file_part, _ = _split_target_spec(args.target)
+        dep_root = ""
+        if args.dependencies:
+            dep_root = (
+                os.path.abspath(dep_file_part)
+                if os.path.isdir(dep_file_part)
+                else os.path.dirname(os.path.abspath(dep_file_part))
+            )
+
         mode = "DAST + active canaries" if args.active_dast else ("DAST" if not args.static_only else "Static Only")
         print(f"[*] Starting WebVenom scan (SAST + {mode})...")
         try:
@@ -416,12 +478,7 @@ def main(argv=None):
                 app,
                 dynamic=not args.static_only,
                 active_dast=args.active_dast,
-                dependency_root=(
-                    os.path.abspath(args.target)
-                    if args.dependencies and os.path.isdir(args.target)
-                    else os.path.dirname(os.path.abspath(args.target))
-                    if args.dependencies else ""
-                ),
+                dependency_root=dep_root,
                 osv_lookup=args.osv,
             )
         except Exception as e:
@@ -433,14 +490,18 @@ def main(argv=None):
         cfg = load_cli_config(args.target)
 
         severity_filter = args.severity or cfg.get("severity")
-        fail_on_threshold = args.fail_on or cfg.get("fail_on", "CRITICAL")
+        fail_on_threshold = args.fail_on or cfg.get("fail_on") or "CRITICAL"
         ignore_rules = args.ignore or cfg.get("ignore", [])
         if isinstance(ignore_rules, list):
             ignore_rules = ",".join(ignore_rules)
 
         if ignore_rules:
             ignore_set = {x.strip().upper() for x in ignore_rules.split(",") if x.strip()}
-            result.findings = [f for f in result.findings if f.vuln_type.value.upper() not in ignore_set]
+            result.findings = [
+                f for f in result.findings
+                if f.vuln_type.value.upper() not in ignore_set
+                and (not f.rule_id or f.rule_id.upper() not in ignore_set)
+            ]
 
         if severity_filter:
             min_sev = SEVERITY_ORDER.get(str(severity_filter).upper(), 0)

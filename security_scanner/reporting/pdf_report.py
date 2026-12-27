@@ -1,10 +1,10 @@
 """PDF Report Generator with Gemini AI per-finding analysis.
 
-Produces a professional, multi-section security audit PDF:
+Produces a structured, multi-section security audit PDF:
   - Cover metadata and severity breakdown table
-  - AI-generated executive summary and attack-surface analysis
-  - Detailed findings with AI-generated, code-specific remediation
-  - Per-finding corrected code blocks grounded in the actual detected snippet
+  - Executive summary and attack-surface analysis
+  - Detailed findings with grounded remediation guidance
+  - Per-finding corrected code blocks when available
 """
 import datetime
 import xml.sax.saxutils
@@ -187,9 +187,11 @@ def _esc(val: Any) -> str:
     return xml.sax.saxutils.escape(str(val), {'"': '&quot;'})
 
 
-def _wrap_code(text: str, max_line: int = 90) -> str:
+def _wrap_code(text: Any, max_line: int = 90) -> str:
     """Word-wrap long code lines so they fit inside a fixed-width PDF column."""
-    raw_text = str(text)
+    if text is None:
+        return ""
+    raw_text = str(text).replace("\r\n", "\n").expandtabs(4)
     if len(raw_text) <= max_line and "\n" not in raw_text:
         return raw_text
     lines = []
@@ -212,7 +214,7 @@ class _Styles:
 
         self.cover_title = ParagraphStyle(
             "CoverTitle", parent=base["Normal"],
-            fontName="Helvetica-Bold", fontSize=26, leading=30,
+            fontName="Helvetica-Bold", fontSize=24, leading=28,
             textColor=colors.HexColor("#1A202C"),
         )
         self.cover_sub = ParagraphStyle(
@@ -222,7 +224,7 @@ class _Styles:
         )
         self.h1 = ParagraphStyle(
             "H1", parent=base["Normal"],
-            fontName="Helvetica-Bold", fontSize=15, leading=19,
+            fontName="Helvetica-Bold", fontSize=14, leading=18,
             textColor=colors.HexColor("#2B6CB0"),
             spaceBefore=14, spaceAfter=5,
         )
@@ -258,16 +260,6 @@ class _Styles:
             fontName="Courier", fontSize=8, leading=11,
             textColor=colors.HexColor("#2D3748"),
         )
-        self.ai_badge = ParagraphStyle(
-            "AIBadge", parent=base["Normal"],
-            fontName="Helvetica-Oblique", fontSize=8, leading=11,
-            textColor=colors.HexColor("#553C9A"),
-        )
-        self.tag_red = ParagraphStyle(
-            "TagRed", parent=base["Normal"],
-            fontName="Helvetica-Bold", fontSize=8.5,
-            textColor=colors.HexColor("#E53E3E"),
-        )
 
 
 def _grade(result: ScanResult) -> str:
@@ -299,7 +291,7 @@ def _build_cover(result: ScanResult, s: _Styles, ai_active: bool) -> list:
         Spacer(1, 6),
         Paragraph(
             f"Target: <b>{_esc(result.app_name)}</b> &nbsp;|&nbsp; "
-            f"SAST + DAST  &nbsp;|&nbsp;  OWASP Top 10 (2021)",
+            f"SAST + DAST &nbsp;|&nbsp; OWASP Top 10 (2021)",
             s.cover_sub,
         ),
         Spacer(1, 16),
@@ -316,10 +308,10 @@ def _build_cover(result: ScanResult, s: _Styles, ai_active: bool) -> list:
         ],
         [
             Paragraph(
-                f"<b>AI Analysis:</b> {'Gemini 2.5 Flash' if ai_active else 'Rule Engine (no key)'}",
+                f"<b>Analysis Mode:</b> {'Gemini 2.5 Flash' if ai_active else 'Deterministic Rule Engine'}",
                 s.body,
             ),
-            Paragraph("<b>Tool:</b> WebVenom Security Scanner", s.body),
+            Paragraph("<b>Scanner:</b> WebVenom", s.body),
         ],
     ]
     t = Table(meta, colWidths=[252, 252])
@@ -334,13 +326,14 @@ def _build_severity_table(result: ScanResult, s: _Styles) -> list:
     Spacer = rl["Spacer"]
     Table = rl["Table"]
 
+    info_count = sum(1 for f in result.findings if f.severity == Severity.INFO)
     story = [Paragraph("Vulnerability Severity Breakdown", s.h1)]
     rows = [
         ["Severity", "Count", "Risk Level", "Response SLA"],
         ["CRITICAL", str(result.critical_count), "Urgent",   "Patch within 24 hours"],
         ["HIGH",     str(result.high_count),     "Severe",   "Remediate in current sprint"],
         ["MEDIUM",   str(result.medium_count),   "Moderate", "Address in release cycle"],
-        ["LOW / INFO", str(result.low_count),    "Minor",    "Harden as best practice"],
+        ["LOW / INFO", str(result.low_count + info_count), "Minor", "Harden as best practice"],
         ["TOTAL",    str(len(result.findings)),  "—",        result.summary()],
     ]
     t = Table(rows, colWidths=[80, 55, 90, 279])
@@ -354,8 +347,8 @@ def _build_ai_summary(ai: Dict[str, str], s: _Styles, ai_active: bool) -> list:
     Paragraph = rl["Paragraph"]
     Spacer = rl["Spacer"]
 
-    badge = "Gemini 2.5 Flash" if ai_active else "Expert Rule Engine"
-    story = [Paragraph(f"Executive Security Insights  <font color='#553C9A' size='9'>({badge})</font>", s.h1)]
+    badge = "Gemini 2.5 Flash" if ai_active else "Deterministic Rule Engine"
+    story = [Paragraph(f"Executive Security Summary  <font color='#4A5568' size='9'>({badge})</font>", s.h1)]
 
     for section_key, label in [
         ("executive_summary",  "1. Executive Summary"),
@@ -405,17 +398,21 @@ def _build_findings(
     Table = rl["Table"]
     KeepTogether = rl["KeepTogether"]
     HRFlowable = rl["HRFlowable"]
-    sev_color = rl["sev_color"]
     loc_table_styles = rl["loc_table_styles"]
     fix_table_style = rl["fix_table_style"]
     hr_color = rl["hr_color"]
-    default_sev_col = sev_color[Severity.INFO]
     default_loc_style = loc_table_styles[Severity.INFO]
 
     story = [
         Paragraph("Detailed Vulnerability Findings", s.h1),
         Spacer(1, 6),
     ]
+
+    if result.warnings:
+        story.append(Paragraph("<b>Scan Warnings</b>", s.h3))
+        for warning in result.warnings:
+            story.append(Paragraph(f"&bull; {_esc(warning)}", s.body_sm))
+        story.append(Spacer(1, 6))
 
     if not result.findings:
         story.append(Paragraph("No vulnerabilities identified during this security scan.", s.body))
@@ -428,21 +425,22 @@ def _build_findings(
     append_story = story.append
 
     for display_num, (orig_idx, f) in enumerate(sorted_findings, 1):
-        sev_col = sev_color.get(f.severity, default_sev_col)
+        sev_hex = _SEV_COLOR_HEX.get(f.severity, "#718096")
         loc_style = loc_table_styles.get(f.severity, default_loc_style)
         ai_data = per_finding_ai.get(orig_idx)
 
         header = (
             f"<b>#{display_num} &nbsp; [{_esc(f.severity.value)}] &nbsp; "
             f"{_esc(f.vuln_type.value)}</b>"
-            f"<font color='{sev_col.hexval()}'> &nbsp; {_esc(f.vuln_type.owasp_category)}</font>"
+            f"<font color='{sev_hex}'> &nbsp; {_esc(f.vuln_type.owasp_category)}</font>"
             f" &nbsp; <font size='8' color='#718096'>({_esc(f.source)})</font>"
         )
 
+        file_loc = f"{_esc(f.file)}:{f.line}" if f.line and f.line > 0 else _esc(f.file)
         loc_row = Table(
             [[
                 Paragraph(f"<b>Endpoint:</b> {_esc(f.endpoint)}", s.body_sm),
-                Paragraph(f"<b>File:</b> {_esc(f.file)}:{f.line}", s.body_sm),
+                Paragraph(f"<b>File:</b> {file_loc}", s.body_sm),
             ]],
             colWidths=[252, 252],
         )
@@ -468,7 +466,7 @@ def _build_findings(
         if ai_data:
             append_story(Paragraph(
                 "<b>AI Security Analysis</b> "
-                "<font color='#553C9A' size='8'>(Gemini 2.5 Flash — grounded in detected code)</font>",
+                "<font color='#4A5568' size='8'>(Gemini 2.5 Flash)</font>",
                 s.h3,
             ))
 
@@ -507,12 +505,12 @@ def _build_findings(
                 if f.fix_before:
                     fix_rows.append([
                         Paragraph("<b>Vulnerable:</b>", s.body_sm),
-                        Paragraph(f"<code>{_esc(f.fix_before).replace(chr(10), '<br/>')}</code>", s.body_sm),
+                        Paragraph(f"<font face='Courier'>{_esc(f.fix_before).replace(chr(10), '<br/>')}</font>", s.body_sm),
                     ])
                 if f.fix_after:
                     fix_rows.append([
                         Paragraph("<b>Fixed:</b>", s.body_sm),
-                        Paragraph(f"<code>{_esc(f.fix_after).replace(chr(10), '<br/>')}</code>", s.body_sm),
+                        Paragraph(f"<font face='Courier'>{_esc(f.fix_after).replace(chr(10), '<br/>')}</font>", s.body_sm),
                     ])
                 ft = Table(fix_rows, colWidths=[70, 434])
                 ft.setStyle(fix_table_style)
@@ -549,8 +547,8 @@ def save_pdf_report(
       - Per-finding AI analysis with a corrected code implementation,
         explanation of why the fix works, and OWASP/CWE mapping
 
-    Without a key all sections fall back to rules-based content derived
-    directly from the scanner's findings.
+    Without a key all sections fall back to deterministic rules-based content
+    derived directly from the scanner's findings.
 
     Args:
         result:          ScanResult from scanning the application.

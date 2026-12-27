@@ -1,60 +1,68 @@
-# WebVenom — Python Security Scanner (SAST + DAST)
+# WebVenom
 
 [![Python 3.9+](https://img.shields.io/badge/python-3.9+-blue.svg)](https://www.python.org/downloads/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](https://opensource.org/licenses/MIT)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 [![OWASP Top 10](https://img.shields.io/badge/OWASP-Top%2010%20(2021)-orange.svg)](https://owasp.org/Top10/)
 
-**WebVenom** is an installable security scanner for Python web applications (**Flask, Django, and FastAPI**). It combines deep source code analysis (SAST) with bounded, private-target-only dynamic security checks (DAST).
+**WebVenom** is a static (SAST) and bounded dynamic (DAST) security scanner for Python web applications built with **Flask, Django, and FastAPI**.
 
-It generates terminal summaries with ANSI syntax highlighting, machine-readable JSON, OASIS SARIF v2.1.0 output for GitHub Code Scanning, interactive HTML dashboards, and **executive PDF reports with AI-assisted code remediation guidance powered by Google Gemini**.
+It outputs ANSI color-coded terminal summaries, JSON, OASIS SARIF v2.1.0 reports for GitHub Code Scanning, self-contained HTML reports with severity filtering, and PDF audit reports with optional Google Gemini remediation summaries.
 
-> WebVenom detects all 10 OWASP Top 10 (2021) vulnerability classes across Python Flask, Django, and FastAPI applications.
+WebVenom covers 8 of the 10 OWASP Top 10 (2021) categories (`A01`–`A03`, `A05`–`A08`, `A10`; `A04` and `A09` are not covered). In-process DAST runs benign baseline requests by default, and `scan-url` restricts crawling to `localhost` and private IP targets with strict request, depth, size, and rate limits.
 
-The framework scanner provides AST-based taint analysis and passive in-process baseline checks. The optional URL crawler audits localhost/private-network targets with strict page, request, timeout, and rate bounds. Its opt-in active probe is a harmless reflection canary, not an exploit tool.
-
-**Contents:** [OWASP Coverage](#-owasp-top-10-coverage) · [Installation](#-installation) · [Architecture](#-architecture--how-it-works) · [Usage](#-usage) · [AI Remediation](#-optional-ai-remediation-guidance-zero-disk-persistence) · [Remote DAST](#remote-dast) · [Tests](#-running-tests--evaluation) · [Repository Layout](#-repository-layout)
+**Contents:** [OWASP Coverage](#owasp-coverage) · [Installation](#installation) · [Architecture](#architecture) · [Usage](#usage) · [Optional AI Remediation](#optional-ai-remediation) · [Remote DAST](#remote-dast) · [Tests & Evaluation](#tests--evaluation) · [Repository Layout](#repository-layout) · [License](#license)
 
 ---
 
-## 🛡️ OWASP Top 10 Coverage
+## OWASP Coverage
 
 | OWASP Category | Vulnerability Type | Detection Method |
 |---|---|---|
-| **A01: Broken Access Control** | Path Traversal / Arbitrary File Read | SAST (Taint tracking to file system sinks) |
-| **A01: Broken Access Control** | Open Redirects | SAST (Source-to-redirect sinks) |
-| **A01: Broken Access Control** | Missing CSRF Protection | SAST (Configuration audit) |
-| **A02: Cryptographic Failures** | Hardcoded Secrets & API Keys | SAST (AST Pattern Engine & Entropy) |
-| **A02: Cryptographic Failures** | Broken Hashing (MD4, MD5, SHA-1, SHA-0) | SAST (Hash function call tracking) |
-| **A02: Cryptographic Failures** | Insecure Cookie Attributes (Missing Secure/HttpOnly/SameSite) | DAST (Runtime Headers) |
-| **A03: Injection** | SQL Injection (SQLi) | SAST (Source-to-sink AST analysis) |
-| **A03: Injection** | Cross-Site Scripting (Reflected XSS) | SAST (Unescaped output flows) |
-| **A03: Injection** | Command Injection (RCE) | SAST (Shell execution sinks) |
-| **A03: Injection** | Server-Side Template Injection (SSTI) | SAST (Template rendering sinks) |
-| **A05: Security Misconfiguration** | Debug Mode Enabled in Production | SAST (Global Configuration) |
-| **A05: Security Misconfiguration** | CORS Wildcard with Credentials | SAST (CORS Configuration) |
-| **A05: Security Misconfiguration** | Missing Security Headers (CSP, HSTS, X-Frame) | DAST (Response Headers) |
-| **A06: Vulnerable & Outdated Components** | Unpinned Dependencies & Known CVEs (OSV.dev) | SAST (Dependency Manifest Audit) |
-| **A07: Identification & Authentication Failures** | JWT signature, algorithm, and hardcoded-key misuse | SAST (Token handling analysis) |
-| **A08: Software & Data Integrity** | Insecure Deserialization (pickle, PyYAML) | SAST (Deserialization sinks) |
-| **A10: Server-Side Request Forgery** | SSRF (Unchecked HTTP requests) | SAST (Outbound request sinks) |
+| **A01: Broken Access Control** | Path Traversal / Arbitrary File Read | SAST (taint tracking to file system sinks) |
+| **A01: Broken Access Control** | Open Redirects | SAST (taint tracking to redirect calls) |
+| **A01: Broken Access Control** | Missing CSRF Protection | SAST (framework configuration check) |
+| **A02: Cryptographic Failures** | Hardcoded Secrets & API Keys | SAST (AST assignment and pattern checks) |
+| **A02: Cryptographic Failures** | Broken Hashing (`md4`, `md5`, `sha1`, `sha`) | SAST (hashlib / Crypto / hmac call checks) |
+| **A02: Cryptographic Failures** | Sensitive Data Exposure (5xx errors, authz gaps) | DAST (baseline response and explicit authz checks) |
+| **A03: Injection** | SQL Injection (SQLi) | SAST (source-to-sink AST taint analysis) |
+| **A03: Injection** | Cross-Site Scripting (Reflected XSS) | SAST (unescaped HTML flows); opt-in active canary |
+| **A03: Injection** | Command Injection | SAST (shell and `subprocess` execution sinks) |
+| **A03: Injection** | Server-Side Template Injection (SSTI) | SAST (dynamic template string sinks) |
+| **A05: Security Misconfiguration** | Debug Mode Enabled | SAST (Flask, Django, FastAPI configuration) |
+| **A05: Security Misconfiguration** | CORS Wildcard with Credentials | SAST (FastAPI/Starlette `CORSMiddleware`) |
+| **A05: Security Misconfiguration** | Missing Security Headers (CSP, HSTS, X-Frame, XCTO) | DAST (response headers) |
+| **A05: Security Misconfiguration** | Insecure Cookie Attributes (`Secure`, `HttpOnly`, `SameSite`) | DAST (`Set-Cookie` header audit) |
+| **A06: Vulnerable & Outdated Components** | Unpinned Dependencies & Known Advisories (OSV.dev) | SAST (`--dependencies` manifest scan, opt-in `--osv`) |
+| **A07: Identification & Authentication Failures** | JWT signature verification, `none` algorithm, hardcoded keys | SAST (JWT encode/decode call checks) |
+| **A08: Software & Data Integrity Failures** | Insecure Deserialization (`pickle`, unsafe PyYAML) | SAST (deserialization call checks) |
+| **A10: Server-Side Request Forgery** | Unvalidated Outbound HTTP Requests (SSRF) | SAST (tainted URLs in HTTP client calls) |
 
 ---
 
-## 🚀 Installation
+## Installation
 
-### Install directly from GitHub
+### Install from GitHub
+
 ```bash
 pip install git+https://github.com/PranavObliterates/WebVenom.git
 ```
 
-### Clone and install locally (development mode)
+### Clone and install locally
+
 ```bash
 git clone https://github.com/PranavObliterates/WebVenom.git
 cd WebVenom
 pip install -e .
 ```
 
-For JavaScript-rendered page discovery, install the optional browser extra:
+Include development, framework test, and linting dependencies (`pytest`, `coverage`, `django`, `fastapi`, `httpx`, `ruff`):
+
+```bash
+pip install -e ".[dev]"
+```
+
+For JavaScript-rendered link discovery in `scan-url --browser`, install the optional browser extra:
+
 ```bash
 pip install "git+https://github.com/PranavObliterates/WebVenom.git[browser]"
 playwright install chromium
@@ -62,129 +70,136 @@ playwright install chromium
 
 ---
 
-## 🏗️ Architecture & How It Works
-
-WebVenom operates via a dual-engine analysis pipeline designed for speed and reduced false positives:
+## Architecture
 
 ```
-                      ┌────────────────────────────────────────┐
-                      │        Target Flask / Django App       │
-                      └──────────────────┬─────────────────────┘
-                                         │
-                 ┌───────────────────────┴───────────────────────┐
-                 │                                               │
-                 ▼                                               ▼
-     ┌───────────────────────┐                       ┌───────────────────────┐
-     │   Static (SAST)       │                       │   Dynamic (DAST)      │
-     │   AST Taint Engine    │                       │   In-Memory Prober    │
-     ├───────────────────────┤                       ├───────────────────────┤
-     │ • Route AST traversal │                       │ • Test client harness │
-     │ • Input source traces │                       │ • Benign baseline     │
-     │ • Taint propagation   │                       │ • Response reflection │
-     │ • Config audit        │                       │ • Header/Cookie audit │
-     └───────────┬───────────┘                       └───────────┬───────────┘
-                 │                                               │
-                 └───────────────────────┬───────────────────────┘
-                                         ▼
-                             ┌───────────────────────┐
-                             │      ScanResult       │
-                             │ (Normalized Findings) │
-                             └───────────┬───────────┘
-                                         │
-         ┌───────────────────┬───────────┴───────────┬───────────────────┬───────────────────┐
-         ▼                   ▼                       ▼                   ▼                   ▼
- ┌───────────────┐   ┌───────────────┐       ┌───────────────┐   ┌───────────────┐   ┌───────────────┐
- │ Console ANSI  │   │  JSON Report  │       │ SARIF v2.1.0  │   │ HTML Dashboard│   │ PDF Executive │
- │ Output        │   │  (CI/CD)      │       │ (GitHub Code) │   │ (Visual UI)   │   │ + Gemini AI   │
- └───────────────┘   └───────────────┘       └───────────────┘   └───────────────┘   └───────────────┘
+                      +----------------------------------------+
+                      |   Target Flask / Django / FastAPI App  |
+                      +-------------------+--------------------+
+                                          |
+                 +------------------------+------------------------+
+                 |                                                 |
+                 v                                                 v
+     +-----------------------+                         +-----------------------+
+     |     Static (SAST)     |                         |    Dynamic (DAST)     |
+     |   Shared AST Engine   |                         |   Test Client Checks  |
+     +-----------------------+                         +-----------------------+
+     | - Route discovery     |                         | - Baseline requests   |
+     | - Single-pass AST     |                         | - Header/cookie audit |
+     | - Taint propagation   |                         | - Opt-in reflection   |
+     | - Config/manifest chk |                         |   canary              |
+     +-----------+-----------+                         +-----------+-----------+
+                 |                                                 |
+                 +------------------------+------------------------+
+                                          v
+                              +-----------------------+
+                              |      ScanResult       |
+                              +-----------+-----------+
+                                          |
+       +------------------+---------------+---------------+------------------+
+       v                  v               v               v                  v
++-------------+    +-------------+ +-------------+ +-------------+    +-------------+
+| Terminal    |    | JSON Report | | SARIF 2.1.0 | | HTML Report |    | PDF Report  |
+| Output      |    |             | | (GitHub)    | | (Filtered)  |    | (+ Gemini)  |
++-------------+    +-------------+ +-------------+ +-------------+    +-------------+
 ```
 
 1. **Static Analysis (SAST)**:
-   - **AST Analysis Engine**: Parses Python source code into Abstract Syntax Trees using Python's native `ast` module.
-   - Reuses parsed syntax trees for identical route sources and caches source lines, reducing repeated setup work across analyzer rules.
-   - **Deep Taint Propagation**: Identifies untrusted user input sources (Flask `request.args`, `request.form`, `request.json`, `request.values`, `request.data`, `request.headers`, `request.query_string`; Django `request.GET`, `request.POST`, `request.body`, `request.COOKIES`, `request.FILES`, `request.META`) and tracks data flow across variable assignments, method transformations (e.g. `.strip()`, `.lower()`), nested collections (dictionaries, lists, tuples), string formatting (`.format()`, `%` formatting, f-strings), and intermediate variables into sensitive sinks.
-   - **Dangerous Sink Detection**: Catches raw SQL interpolation, `pickle.loads()` / `pickle.load()`, `os.system()` / `subprocess` shell calls, unvalidated `open()` path traversals, unvalidated HTTP calls (SSRF), unvalidated redirects, and weak cryptographic hashing (`md4`, `md5`, `sha1`, `sha`, `hmac`).
-   - **Sanitization & Safety-Aware**: Accurately recognizes type conversions (`int()`, `float()`), HTML escaping (`markupsafe.escape()`, `html.escape()`), path sanitizers (`werkzeug.utils.secure_filename()`), safe URL generators (`url_for()`, `reverse()`), shell quoting (`shlex.quote()`), and safe subprocess invocations with `shell=False`.
-   - **Noise Reduction & Third-Party Isolation**: Isolates application-layer view code and excludes third-party framework code located inside `site-packages` or `dist-packages`, eliminating false positives in library internals.
-   - **Configuration Auditing**: Inspects Flask and Django application configurations for insecure `DEBUG = True`, weak or hardcoded `SECRET_KEY`, missing `CSRF` protection, and missing security middleware.
+   - **Shared AST Engine**: Parses each discovered route once (`security_scanner/analyzers/base.py`) and dispatches 11 route-level analyzers via bitmask filtering, skipping third-party packages under `site-packages` or `dist-packages`.
+   - **Taint Tracking**: Tracks untrusted inputs from Flask (`request.args`, `request.form`, `request.json`, `request.values`, `request.data`, `request.get_json`, `request.cookies`, `request.headers`, `request.query_string`, `request.files`, `request.view_args`), Django (`request.GET`, `request.POST`, `request.FILES`, `request.body`, `request.META`, `request.COOKIES`), and FastAPI (`request.query_params`, `request.path_params`, and route handler parameters) across assignments, string formatting (f-strings, `.format()`, `%`, `+`), and collections.
+   - **Sanitizer Awareness**: Recognizes `int()`, `float()`, `escape()`, `html_escape()`, `secure_filename()`, `url_for()`, `reverse()`, `reverse_lazy()`, `resolve_url()`, `quote()`, `shlex.quote()`, and `subprocess` calls with `shell=False`.
+   - **Configuration & Manifest Checks**: Audits Flask, Django, and FastAPI global configuration (`DEBUG`, weak or missing `SECRET_KEY`, missing CSRF or security middleware, wildcard CORS with credentials) and, with `--dependencies`, checks `requirements.txt`, `requirements-dev.txt`, `Pipfile`, and `pyproject.toml`.
 
 2. **Dynamic Analysis (DAST)**:
-   - **Passive Baseline Checks**: Uses framework test clients only for benign requests. It never generates or sends destructive or invasive payloads.
-   - **Endpoint Risk Identification**: SAST maps untrusted input to dangerous sinks and reports the affected endpoint, source file, line, confidence, and remediation. DAST complements this with response-header, cookie, and baseline error checks.
-   - **Transport & Cookie Audit**: Analyzes response headers (`Content-Security-Policy`, `Strict-Transport-Security`, `X-Frame-Options`, `X-Content-Type-Options`) and inspects session cookies for `Secure`, `HttpOnly`, and `SameSite` flags.
+   - **Passive Baseline Checks**: Exercises routes through the framework's in-process test client using benign requests to check `Content-Security-Policy`, `X-Content-Type-Options`, `X-Frame-Options`, `Strict-Transport-Security`, cookie flags (`Secure`, `HttpOnly`, `SameSite`), and unexpected 5xx error responses.
+   - **Opt-In Reflection Canary**: `--active-dast` (for `scan`) and `--active` (for `scan-url`) send a non-executable canary token to detect unescaped HTML reflection.
 
-3. **Reporting & AI Insights**:
-   - **Console Output**: Instant ANSI color-coded vulnerability summaries with remediation code diffs (`fix_before` vs. `fix_after`).
-   - **JSON Export**: Machine-readable format conforming to automated vulnerability management platforms and CI/CD pipelines.
-   - **SARIF v2.1.0 Export**: OASIS standard format consumed directly by GitHub Code Scanning, GitLab SAST, and VS Code.
-   - **HTML Dashboard**: Self-contained visual report with interactive severity filtering and OWASP category mapping.
-   - **Executive PDF + Gemini AI**: Formatted PDF report with automatic XML-entity escaping for code snippets, combining metrics with optional session-only Google Gemini AI executive analysis and prioritized developer remediation roadmaps.
+3. **Reporting**:
+   - **Console**: ANSI color-coded summary grouped by severity with `-` / `+` diff lines.
+   - **JSON**: Structured report with summary counts, warnings, discovered forms, and findings.
+   - **SARIF v2.1.0**: OASIS SARIF output via `--github-report` or `--sarif` for GitHub Code Scanning and compatible tools.
+   - **HTML**: Self-contained report with severity count toggles (`filterSeverity`).
+   - **PDF**: ReportLab audit document with XML-escaped code blocks and optional Gemini remediation analysis.
 
 ---
 
-## 💻 Usage
+## Usage
 
-### 1. In-App Python Code
+### 1. Python API
+
 ```python
 from webvenom import scan_app, save_pdf_report
 
-# Scan your Flask, Django, or FastAPI app
+# Scan a Flask, Django, or FastAPI application
 result = scan_app(app, dynamic=True)
 
-# Generate AI-powered PDF report (prompts for session-only Gemini API key)
+# Generate a PDF report (prompts in interactive TTY if no key is provided)
 save_pdf_report(result, "security_report.pdf", prompt_for_key=True)
 ```
 
 ### 2. Command Line Interface (CLI)
+
+Check the installed version:
+
 ```bash
-# Scan a Flask application by file or directory (auto-detects app.py)
+webvenom --version
+```
+
+Scan a local application (`file.py`, `file.py:app_var`, a project directory containing `app.py`, `wsgi.py`, `manage.py`, `main.py`, or `application.py`, or an importable `module:attr` string):
+
+```bash
+# Scan a Flask application by file or directory
 webvenom scan demos/vulnerable-flask/app.py --html report.html --pdf report.pdf
 webvenom scan demos/vulnerable-flask/ --static-only
 
-# Scan a Django project by directory, manage.py, or wsgi module
+# Scan a Django project by directory, manage.py, or wsgi.py
 webvenom scan demos/vulnerable-django/
 webvenom scan demos/vulnerable-django/manage.py
 webvenom scan demos/vulnerable-django/vuln_django/wsgi.py --pdf django_audit.pdf
 
-# Scan with session-only Gemini API key for remediation guidance
-webvenom scan app.py --pdf audit.pdf --api-key YOUR_GEMINI_KEY
-
-# Export GitHub Code Scanning report for CI/CD
+# Export SARIF v2.1.0 for GitHub Code Scanning (--sarif and --github-report are aliases)
 webvenom scan app.py --github-report results.sarif
+webvenom scan app.py --sarif results.sarif
 
-# Static-only scan (fast mode without running test client)
+# Fast static-only scan with JSON output
 webvenom scan app.py --static-only --json report.json
 
-# Audit dependency manifests for unpinned requirements
+# Audit dependency manifests (and optionally query OSV.dev for exact pins)
 webvenom scan app.py --static-only --dependencies
+webvenom scan app.py --static-only --dependencies --osv
 
-# Opt-in harmless canary checks through the local framework test client
+# Include opt-in reflection canary checks and suppress the interactive Gemini key prompt
 webvenom scan app.py --active-dast --no-ai-prompt
 
-# Crawl a local development server (localhost/private IP only)
+# Pass a session-only Gemini API key for PDF generation
+webvenom scan app.py --pdf audit.pdf --api-key YOUR_GEMINI_KEY
+
+# Filter findings, ignore specific rule names, and set the CI exit threshold (default: CRITICAL)
+webvenom scan app.py --severity MEDIUM --ignore DEBUG_MODE,WEAK_CRYPTO --fail-on HIGH
+
+# Enable debug logging
+webvenom scan app.py --debug
+```
+
+Crawl and scan a running local development server (`scan-url` exits `1` if `CRITICAL` or `HIGH` issues are found, `0` if none, and `2` on scan errors):
+
+```bash
+# Bounded passive crawl on localhost or a private IP
 webvenom scan-url http://127.0.0.1:5000/ --max-pages 40 --max-depth 3 --max-requests 100 --delay 0.25 --json dast.json
 
-# Use optional Playwright to discover links rendered by JavaScript
+# Discover JavaScript-rendered links and DOM HTML sinks via Playwright
 webvenom scan-url http://127.0.0.1:5000/ --browser
 
-# Query OSV.dev for known vulnerabilities in exact-pinned dependency versions
-webvenom scan . --static-only --dependencies --osv
-
-# CI/CD Quality Gate: fail only on HIGH or CRITICAL issues
-webvenom scan app.py --fail-on HIGH
-
-# Enable detailed scan timings and crawl request diagnostics
-webvenom scan app.py --debug
-webvenom scan-url http://127.0.0.1:5000/ --debug
-
-# Filter output by minimum severity and ignore specific rules
-webvenom scan app.py --severity MEDIUM --ignore DEBUG_MODE,WEAK_CRYPTO
+# Combine URL scan with local dependency manifest audit and debug diagnostics
+webvenom scan-url http://127.0.0.1:5000/ --dependencies . --debug
 ```
 
 ### 3. Configuration Files (`pyproject.toml` or `.webvenomrc`)
-WebVenom automatically discovers configuration from `pyproject.toml` or `.webvenomrc` in the project root:
+
+`webvenom scan` automatically looks for `.webvenomrc` or `[tool.webvenom]` in `pyproject.toml` (checking the current working directory first, then the target directory):
 
 **`pyproject.toml`:**
+
 ```toml
 [tool.webvenom]
 severity = "MEDIUM"
@@ -193,6 +208,7 @@ ignore = ["DEBUG_MODE"]
 ```
 
 **`.webvenomrc`:**
+
 ```json
 {
   "severity": "MEDIUM",
@@ -201,18 +217,17 @@ ignore = ["DEBUG_MODE"]
 }
 ```
 
-*(Legacy `.pysecurerc` and `[tool.pysecure]` configs remain fully supported for backward compatibility).*
+Legacy `.pysecurerc` and `[tool.pysecure]` sections remain supported for backward compatibility.
 
 ---
 
-## 🤖 Optional AI Remediation Guidance (Zero Disk Persistence)
+## Optional AI Remediation
 
-WebVenom can utilize Google's Gemini API to provide deep, grounded remediation guidance tailored to each finding:
-- **Per-Finding Code Analysis**: The scanner provides concrete, context-aware remediation code diffs showing exactly how to fix the issue in your codebase.
-- **Session-Only Security**: You enter the Gemini API key into the terminal when prompted. It remains **strictly in volatile process memory** and is **never written to disk, config files, or git**.
-- When the terminal or process terminates, the key is completely purged.
-- If you skip the prompt or do not have an API key, WebVenom automatically falls back to its deterministic rule engine so PDF generation always succeeds.
-- The AI prompt explicitly forbids exploit payloads and attack instructions. The scanner remains completely functional without an API key because every finding includes built-in fix recommendations.
+When generating PDF reports (`--pdf`), WebVenom can use Google's Gemini API (`gemini-2.5-flash`) to summarize risk and suggest code-specific fixes:
+
+- **Key resolution order**: `--api-key`, then the `GEMINI_API_KEY` environment variable, then an interactive terminal prompt (unless `--no-ai-prompt` is passed or stdin is not a TTY).
+- **Session-only memory**: Keys passed via `--api-key` or the prompt remain in process memory only and are never written to disk, config files, or git.
+- **Deterministic fallback**: If no API key is provided or the request fails, WebVenom falls back to its built-in rule summaries so PDF generation still completes.
 
 ---
 
@@ -220,11 +235,11 @@ WebVenom can utilize Google's Gemini API to provide deep, grounded remediation g
 
 ### Safety limits
 
-`scan-url` accepts only `http://` or `https://` localhost/private IP targets; DNS hostnames other than `localhost` are rejected. It blocks cross-origin links and redirects, caps response bodies at 1 MB, and applies a minimum 0.1-second delay plus a hard request budget. Public IP targets are rejected. The crawler discovers HTML links and forms but **does not submit forms**. Active canaries are optional and only add a unique query marker to HTML GET pages. Browser mode applies the same private-origin restriction and request budget.
+`scan-url` accepts only `http://` or `https://` localhost/private IP targets; DNS hostnames other than `localhost` are rejected. It blocks cross-origin links and redirects (max 4 redirects), caps response bodies at 1 MB, and applies a minimum 0.1-second delay (default 0.25s) plus a hard request budget (default 150 requests, 50 pages, depth 3, 5s timeout). Public IP targets are rejected. The crawler discovers HTML links and forms but **does not submit forms**. Active canaries are optional (`--active`) and only add a unique query marker to HTML GET pages. Browser mode (`--browser`) applies the same private-origin restriction and request budget.
 
 ### Authentication and authorization
 
-Authentication is supplied as a JSON workflow file. Put secret values in environment variables; the file contains only references:
+Authentication is supplied as a JSON workflow file via `--auth-config`. Put secret values in environment variables; the file contains only references:
 
 ```json
 {
@@ -255,18 +270,21 @@ webvenom scan-url http://127.0.0.1:5000/ --auth-config dast-auth.json
 
 Authorization checks run only for paths explicitly listed in the workflow. The scanner compares the expected anonymous and authenticated status codes; it does not infer a site's authorization policy. Auth sessions and credentials are held only in process memory and are not written to reports.
 
-OSV lookups send package names and exact versions to `api.osv.dev`; use `--osv` only when network access and external package metadata disclosure are acceptable. Browser support is optional. Playwright performs rendered-page discovery and limited DOM HTML-sink canary checks; it is not full browser-based exploit testing.
+OSV lookups (`--osv`) send package names and exact versions to `api.osv.dev`; use `--osv` only when network access and external package metadata disclosure are acceptable. Browser support is optional. Playwright performs rendered-page discovery and limited DOM HTML-sink canary checks (`innerHTML`, `insertAdjacentHTML`, `document.write`); it is not full browser-based exploit testing.
 
 ---
 
-## 🧪 Running Tests & Evaluation
+## Tests & Evaluation
 
-Run the automated test suite from the repository root:
+Install development dependencies and run the test suite from the repository root:
+
 ```bash
+pip install -e ".[dev]"
 pytest
 ```
 
-Optional framework evaluation scripts are also included:
+Run the framework accuracy and safety evaluation scripts:
+
 ```bash
 python -m scripts.evaluate_flask
 python -m scripts.evaluate_django
@@ -275,22 +293,20 @@ python -m scripts.evaluate_fastapi
 
 ---
 
-## 📁 Repository Layout
+## Repository Layout
 
-- `webvenom/` — Public CLI package entrypoint (`cli.py`), versioning, and unified library exports.
-- `security_scanner/` — Core scanning engine, OWASP A01–A10 AST analyzers, DAST prober, data models, and multi-format report generators.
-- `tests/` — Automated test suite covering SAST analyzers, DAST probers, CLI options, and reporting formats.
-- `examples/` — Minimal safe and intentionally vulnerable application patterns for testing and reference.
-- `demos/vulnerable-flask/` and `demos/vulnerable-django/` — Complete intentionally vulnerable reference applications (run only locally in an isolated sandbox).
-- `scripts/` — Accuracy and benchmark evaluation modules across Flask, Django, and FastAPI.
-
-Generated reports, databases, build artifacts, and local secrets are ignored and should not be committed.
+- `webvenom/` — CLI entrypoint (`cli.py`), package version, and public exports.
+- `security_scanner/` — Core scanning engine, OWASP AST analyzers (`a01`–`a10`), in-process and remote DAST modules, data models, and report generators.
+- `tests/` — Automated pytest suite covering SAST analyzers, DAST checks, CLI behavior, config loading, and reporting formats.
+- `examples/` — Standalone safe and intentionally vulnerable Flask, Django, and FastAPI examples plus `examples/test_suite/`.
+- `demos/` — Intentionally vulnerable Flask and Django reference projects for local testing.
+- `scripts/` — Evaluation scripts for Flask, Django, and FastAPI.
 
 ---
 
 ### GitHub Actions (including scheduled scans)
 
-WebVenom runs one bounded scan per command. Use your CI scheduler for recurring scans; this example runs on pushes and every Monday:
+WebVenom runs one bounded scan per command. Point `webvenom scan` at your application entrypoint (or directory containing `app.py`/`manage.py`/`wsgi.py`):
 
 ```yaml
 name: WebVenom Security Scan
@@ -313,7 +329,7 @@ jobs:
       - name: Install WebVenom
         run: pip install .
       - name: Scan source
-        run: webvenom scan . --static-only --dependencies --sarif webvenom.sarif --fail-on HIGH
+        run: webvenom scan app.py --static-only --dependencies --sarif webvenom.sarif --fail-on HIGH
       - name: Upload SARIF
         if: always()
         uses: github/codeql-action/upload-sarif@v3
@@ -323,11 +339,6 @@ jobs:
 
 ---
 
-## 📦 Project Source
+## License
 
-This project lives on GitHub and is distributed directly from source.
-Install directly from the repository:
-
-```bash
-pip install git+https://github.com/PranavObliterates/WebVenom.git
-```
+Distributed under the MIT License. See [LICENSE](LICENSE) for details.

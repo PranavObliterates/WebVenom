@@ -7,9 +7,18 @@ and never persisted to disk, environment variables, or configuration files.
 import os
 import sys
 import json
+from collections import Counter
 from typing import Optional, Dict, List
 from ..models.scan_result import ScanResult
 from ..models.finding import Finding, Severity
+
+_SEV_SORT = {
+    Severity.CRITICAL: 0,
+    Severity.HIGH: 1,
+    Severity.MEDIUM: 2,
+    Severity.LOW: 3,
+    Severity.INFO: 4,
+}
 
 
 def get_session_api_key(api_key: Optional[str] = None, prompt_if_missing: bool = True) -> Optional[str]:
@@ -42,7 +51,7 @@ def get_session_api_key(api_key: Optional[str] = None, prompt_if_missing: bool =
 def _call_gemini(prompt: str, key: str, timeout: int = 30) -> str:
     """Send a prompt to Gemini and return the response text.
 
-    Tries the google-genai SDK first, falls back to direct REST.
+    Uses the google-genai SDK when available, falling back to direct REST.
     """
     try:
         from google import genai
@@ -52,7 +61,7 @@ def _call_gemini(prompt: str, key: str, timeout: int = 30) -> str:
             contents=prompt,
         )
         return response.text or ""
-    except Exception:
+    except (ImportError, AttributeError):
         pass
 
     # REST fallback (lazy import avoids pulling http/email/ssl on non-AI runs)
@@ -71,6 +80,17 @@ def _call_gemini(prompt: str, key: str, timeout: int = 30) -> str:
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         data = json.loads(resp.read().decode("utf-8"))
         return data["candidates"][0]["content"]["parts"][0]["text"]
+
+
+def _strip_code_fences(text: str) -> str:
+    """Remove optional outer markdown triple-backtick fences from code blocks."""
+    stripped = text.strip()
+    if not stripped.startswith("```"):
+        return stripped
+    lines = stripped.splitlines()
+    if len(lines) >= 2 and lines[-1].strip() == "```":
+        return "\n".join(lines[1:-1]).strip()
+    return "\n".join(lines[1:]).strip()
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -141,7 +161,7 @@ these three headings.
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# PER-FINDING DEEP ANALYSIS  (the new, code-specific layer)
+# PER-FINDING DEEP ANALYSIS  (code-specific remediation layer)
 # ─────────────────────────────────────────────────────────────────────────────
 
 def generate_per_finding_analysis(
@@ -158,7 +178,6 @@ def generate_per_finding_analysis(
         - 'fixed_code': a corrected version of the detected snippet
         - 'why_fix_works': why the specific fix closes this vulnerability class
         - 'owasp_context': OWASP Top 10 (2021) chapter and CWE mapping
-        - 'effort': estimated remediation effort (Low / Medium / High)
     """
     key = get_session_api_key(api_key, prompt_if_missing=False)
     if not key:
@@ -249,23 +268,30 @@ def _parse_finding_sections(text: str) -> Dict[str, str]:
     buffer: List[str] = []
 
     for line in text.splitlines():
-        lower = line.lower().lstrip("# ").strip()
+        stripped = line.strip()
+        is_heading = stripped.startswith("#") or (
+            stripped.startswith("**") and stripped.endswith("**") and len(stripped) < 80
+        )
+        lower = stripped.lstrip("#* ").rstrip("*").strip().lower()
         matched = False
-        for keyword, field in key_map.items():
-            if keyword in lower:
-                if buffer:
-                    sections[current] = "\n".join(buffer).strip()
-                    buffer = []
-                current = field
-                matched = True
-                break
+        if is_heading:
+            for keyword, field in key_map.items():
+                if keyword in lower:
+                    if buffer:
+                        sections[current] = "\n".join(buffer).strip()
+                        buffer = []
+                    current = field
+                    matched = True
+                    break
         if not matched:
             buffer.append(line)
 
     if buffer:
         sections[current] = "\n".join(buffer).strip()
 
-    # Fallback: if any section is still empty, fill from full text
+    if sections["fixed_code"]:
+        sections["fixed_code"] = _strip_code_fences(sections["fixed_code"])
+
     if not sections["technical_detail"]:
         sections["technical_detail"] = text[:600]
 
@@ -273,30 +299,27 @@ def _parse_finding_sections(text: str) -> Dict[str, str]:
 
 
 def _fallback_finding_analysis(finding: Finding, error: str = "") -> Dict[str, str]:
-    """Rules-based fallback when the Gemini call fails for a specific finding."""
-    detail = (
-        f"The variable involved in this {finding.vuln_type.value} finding is used "
-        f"at line {finding.line} of {finding.file} without adequate sanitisation "
-        f"before it reaches a sensitive sink. {finding.explanation or ''}"
-    )
-    fixed = finding.fix_after or "(See scanner fix recommendation above.)"
+    """Deterministic fallback grounded in the finding fields when Gemini is unavailable."""
+    loc = f"{finding.file}:{finding.line}" if finding.line > 0 else finding.file
+    explanation = finding.explanation or f"Detected {finding.vuln_type.value} at {finding.endpoint}."
+    detail = f"Location: {loc} (endpoint {finding.endpoint}). {explanation}"
+    fixed = finding.fix_after or finding.fix_recommendation or "Apply the scanner remediation guidance."
     why = (
-        f"The recommended fix introduces a security boundary between user-controlled "
-        f"data and the sensitive operation, closing the {finding.vuln_type.value} "
-        f"vector at this endpoint."
+        finding.fix_recommendation
+        or f"Mitigates {finding.vuln_type.value} at {finding.endpoint}."
     )
-    owasp = (
-        f"OWASP 2021: {finding.vuln_type.owasp_category}. "
-        f"Refer to the OWASP Cheat Sheet for this vulnerability class. "
-        f"Remediation effort: Medium."
-    )
+    owasp_parts = [f"OWASP 2021: {finding.vuln_type.owasp_category}."]
+    if finding.cwe:
+        owasp_parts.append(f"CWE: {finding.cwe}.")
+    if finding.reference:
+        owasp_parts.append(f"Reference: {finding.reference}")
     if error:
-        owasp += f" [AI analysis unavailable: {error[:120]}]"
+        owasp_parts.append(f"[AI analysis unavailable: {error[:120]}]")
     return {
         "technical_detail": detail,
         "fixed_code": fixed,
         "why_fix_works": why,
-        "owasp_context": owasp,
+        "owasp_context": " ".join(owasp_parts),
     }
 
 
@@ -345,15 +368,38 @@ def _parse_ai_sections(text: str, result: ScanResult) -> Dict[str, str]:
     if not sections["executive_summary"]:
         sections["executive_summary"] = text[:600]
     if not sections["risk_assessment"]:
-        sections["risk_assessment"] = "High priority review required for all critical and high severity findings."
+        sections["risk_assessment"] = "Review all critical and high severity findings listed in the detailed section."
     if not sections["remediation_plan"]:
-        sections["remediation_plan"] = "Address critical injection and authentication flaws immediately."
+        sections["remediation_plan"] = _build_remediation_plan(result)
 
     return sections
 
 
+def _build_remediation_plan(result: ScanResult) -> str:
+    """Build a deterministic, numbered remediation plan from actual findings."""
+    if not result.findings:
+        return "No remediation actions required; zero vulnerabilities were detected in this scan."
+
+    ordered = sorted(result.findings, key=lambda f: (_SEV_SORT.get(f.severity, 99), f.vuln_type.value))
+    seen_types = set()
+    steps: List[str] = []
+    for f in ordered:
+        key = (f.severity, f.vuln_type)
+        if key in seen_types:
+            continue
+        seen_types.add(key)
+        fix_text = (f.fix_recommendation or "Review and remediate the affected code path.").rstrip(".")
+        steps.append(
+            f"{len(steps) + 1}. [{f.severity.value}] {f.vuln_type.value} ({f.endpoint}): {fix_text}."
+        )
+        if len(steps) >= 8:
+            break
+    return "\n".join(steps)
+
+
 def _generate_fallback_summary(result: ScanResult, error_msg: str = "") -> Dict[str, str]:
-    """Rules-based summary when no API key is supplied or the call fails."""
+    """Deterministic summary grounded in actual findings when no API key is used."""
+    total = len(result.findings)
     posture = (
         "CRITICAL RISK" if result.critical_count > 0
         else "HIGH RISK" if result.high_count > 0
@@ -362,41 +408,40 @@ def _generate_fallback_summary(result: ScanResult, error_msg: str = "") -> Dict[
     )
 
     exec_summary = (
-        f"The automated security assessment of '{result.app_name}' identified "
-        f"{len(result.findings)} potential vulnerabilities across {result.routes_scanned} routes. "
-        f"The overall security posture is evaluated as {posture}. "
+        f"WebVenom scanned '{result.app_name}' across {result.routes_scanned} route(s) "
+        f"({result.routes_tested} tested dynamically) and recorded {total} finding(s). "
+        f"Overall posture: {posture}."
     )
-    if result.critical_count > 0:
-        exec_summary += (
-            f"The scan detected {result.critical_count} CRITICAL severity flaw(s) — including "
-            f"injection-class vulnerabilities (SQL Injection, Command Injection, SSTI) and "
-            f"insecure deserialisation — that could allow unauthenticated remote code execution "
-            f"or complete database compromise if exploited."
-        )
-    elif result.high_count > 0:
-        exec_summary += (
-            f"The scan detected {result.high_count} HIGH severity flaw(s) requiring "
-            f"remediation in the current development sprint."
-        )
+
+    if total > 0:
+        type_counts = Counter(f.vuln_type.value for f in result.findings)
+        top_classes = ", ".join(f"{name} ({cnt})" for name, cnt in type_counts.most_common(5))
+        exec_summary += f" Severity breakdown: {result.summary()}. Detected categories: {top_classes}."
     else:
-        exec_summary += "No critical remote compromise vectors were observed during this audit."
+        exec_summary += " Zero vulnerabilities were detected during this scan."
 
     if error_msg:
-        exec_summary += f"\n\n[Note: AI-enhanced analysis unavailable — {error_msg[:200]}]"
+        exec_summary += f"\n\n[Note: Gemini AI analysis unavailable — {error_msg[:200]}]"
 
-    risk_assessment = (
-        "Primary exposure points are the endpoints and source-to-sink flows listed in the "
-        "detailed findings section. Prioritise critical and high findings for immediate code "
-        "review. Each finding includes the exact vulnerable code snippet, its file location, "
-        "and a before/after remediation example."
-    )
+    if total == 0:
+        risk_assessment = "No vulnerable endpoints or misconfigurations were observed within the scanned routes."
+    else:
+        endpoints = []
+        seen_ep = set()
+        for f in sorted(result.findings, key=lambda x: _SEV_SORT.get(x.severity, 99)):
+            if f.endpoint and f.endpoint not in seen_ep:
+                seen_ep.add(f.endpoint)
+                endpoints.append(f.endpoint)
+            if len(endpoints) >= 6:
+                break
+        ep_text = ", ".join(endpoints) if endpoints else "the scanned application"
+        risk_assessment = (
+            f"Findings affect {len(seen_ep)} distinct target location(s), led by: {ep_text}. "
+            f"Review each entry in the detailed findings section for the exact source file, "
+            f"code snippet, and remediation diff."
+        )
 
-    remediation_plan = (
-        "1. Parameterise all SQL queries and template renderings to eliminate injection vectors.\n"
-        "2. Replace insecure deserialisers (pickle, yaml.load) with safe structured formats (JSON, yaml.safe_load).\n"
-        "3. Enforce CSRF tokens, rotate all hardcoded secrets to environment variables, and "
-        "add security response headers (CSP, HSTS, X-Frame-Options)."
-    )
+    remediation_plan = _build_remediation_plan(result)
 
     return {
         "executive_summary": exec_summary,

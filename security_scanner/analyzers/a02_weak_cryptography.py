@@ -30,7 +30,16 @@ def _make_finding(endpoint: str, file_path: str, line: int, code: str, algo: str
         fix_after="from werkzeug.security import generate_password_hash\ngenerate_password_hash(data)",
         reference="https://owasp.org/Top10/A02_2021-Cryptographic_Failures/",
         source="SAST",
+        cwe="CWE-327",
     )
+
+
+def _is_non_security_usage(node: ast.Call) -> bool:
+    """Return True if hashlib was explicitly invoked with usedforsecurity=False."""
+    for kw in node.keywords:
+        if kw.arg == "usedforsecurity" and type(kw.value) is ast.Constant and kw.value.value is False:
+            return True
+    return False
 
 
 def analyze_parsed(
@@ -43,7 +52,7 @@ def analyze_parsed(
     if not (parsed.sink_mask & _SINK_CRYPTO):
         return
 
-    for tag, node, _end_idx in parsed.events:
+    for tag, node, _end_idx, _extra in parsed.events:
         if tag != _TAG_CALL:
             continue
         fn = node.func
@@ -53,9 +62,9 @@ def analyze_parsed(
             caller_name = extract_var_name(fn.value)
 
             if caller_name in _HASHLIB_CALLERS or (type(fn.value) is ast.Name and fn.value.id == "hashlib"):
-                if attr_lower in _WEAK_ALGOS:
+                if attr_lower in _WEAK_ALGOS and not _is_non_security_usage(node):
                     findings.append(_make_finding(endpoint, file_path, node.lineno, parsed.get_line_text(node.lineno), attr_lower))
-                elif attr_lower == "new":
+                elif attr_lower == "new" and not _is_non_security_usage(node):
                     algo = ""
                     if node.args and type(node.args[0]) is ast.Constant:
                         algo = str(node.args[0].value).lower()
@@ -64,8 +73,10 @@ def analyze_parsed(
                             algo = str(kw.value.value).lower()
                     if algo in _WEAK_ALGOS:
                         findings.append(_make_finding(endpoint, file_path, node.lineno, parsed.get_line_text(node.lineno), algo))
-            elif caller_name.lower() in _WEAK_ALGOS and attr_lower == "new":
-                findings.append(_make_finding(endpoint, file_path, node.lineno, parsed.get_line_text(node.lineno), caller_name.lower()))
+            elif attr_lower == "new" and caller_name.rsplit(".", 1)[-1].lower() in _WEAK_ALGOS:
+                findings.append(_make_finding(
+                    endpoint, file_path, node.lineno, parsed.get_line_text(node.lineno), caller_name.rsplit(".", 1)[-1].lower()
+                ))
             elif caller_name == "hmac" and attr_lower == "new":
                 algo = ""
                 if len(node.args) >= 3:
@@ -89,7 +100,7 @@ def analyze_parsed(
                 if algo in _WEAK_ALGOS:
                     findings.append(_make_finding(endpoint, file_path, node.lineno, parsed.get_line_text(node.lineno), f"hmac.{algo}"))
 
-        elif ft is ast.Name and fn.id.lower() in _WEAK_ALGOS:
+        elif ft is ast.Name and fn.id.lower() in _WEAK_ALGOS and not _is_non_security_usage(node):
             findings.append(_make_finding(endpoint, file_path, node.lineno, parsed.get_line_text(node.lineno), fn.id.lower()))
 
 

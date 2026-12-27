@@ -45,7 +45,7 @@ def print_report(result: ScanResult) -> None:
     line = "=" * 62
 
     header_lines = [
-        f"\n{BOLD}  SECURITY SCAN REPORT  --  {result.app_name}{RESET}",
+        f"\n{BOLD}  WEBVENOM SECURITY SCAN REPORT  --  {result.app_name}{RESET}",
         line,
         (
             f"  Routes: {result.routes_scanned}   |   "
@@ -63,7 +63,7 @@ def print_report(result: ScanResult) -> None:
             header_lines.append(f"  [!] {warning}")
 
     if not result.findings:
-        header_lines.append(f"\n  {BOLD}[OK]{RESET} No security issues found! Great job.")
+        header_lines.append(f"\n  {BOLD}[OK]{RESET} No security issues found!")
         header_lines.append(line)
         _safe_print("\n".join(header_lines))
         return
@@ -100,23 +100,23 @@ def print_report(result: ScanResult) -> None:
             f"{DIM}{source_tag}{RESET}"
         )
 
-        file_short = finding.file.rsplit("\\", 1)[-1].rsplit("/", 1)[-1]
+        file_short = (finding.file or "").rsplit("\\", 1)[-1].rsplit("/", 1)[-1]
         if finding.line > 0:
             out_lines.append(f"      at {finding.endpoint} (line {finding.line})  ->  {file_short}")
         else:
             out_lines.append(f"      at {finding.endpoint}  ->  {file_short}")
 
-        snippet = finding.code_snippet
+        snippet = (finding.code_snippet or "").replace("\n", " | ")
         if len(snippet) > 80:
             snippet = snippet[:77] + "..."
         out_lines.append(f"      code: {snippet}")
 
-        why = finding.explanation
+        why = (finding.explanation or "").replace("\n", " ")
         if len(why) > 120:
             why = why[:117] + "..."
         out_lines.append(f"      why:  {why}")
 
-        fix = finding.fix_recommendation
+        fix = (finding.fix_recommendation or "").replace("\n", " ")
         if len(fix) > 100:
             fix = fix[:97] + "..."
         out_lines.append(f"      fix:  {fix}")

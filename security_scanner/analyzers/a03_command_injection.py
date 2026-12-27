@@ -1,16 +1,16 @@
 """Command Injection detection via AST analysis — finds os.system, subprocess calls with untrusted input."""
 import ast
-from typing import Dict, List, Optional, Set
+from typing import Dict, List, Optional
 from .base import (
     BaseAnalyzer,
+    TaintTracker,
     _ParsedSource,
     _SINK_CMDI,
-    _TAG_ASSIGN,
     _TAG_CALL,
+    _TAG_IMPORT,
+    _TAG_IMPORTFROM,
     extract_call_arg,
     extract_var_name,
-    is_node_tainted,
-    track_tainted_assign,
 )
 from ..models.finding import Finding, Severity, VulnerabilityType
 
@@ -23,6 +23,8 @@ DANGEROUS_CALLS = {
     ("subprocess", "check_output"),
     ("subprocess", "check_call"),
 }
+_OS_METHODS = frozenset(("system", "popen"))
+_SUBPROCESS_METHODS = frozenset(("run", "Popen", "call", "check_output", "check_call"))
 _BARE_CMDI_FUNCS = frozenset(("system", "popen", "eval", "exec"))
 _CMDI_KW_ARGS = frozenset(("args", "command", "cmd"))
 
@@ -47,9 +49,10 @@ def _make_finding(endpoint: str, file_path: str, line: int, code: str, func_name
             "pass argument lists with shell=False and validate input against a strict whitelist."
         ),
         fix_before=f'{func_name}(f"cmd {{{variable or "input"}}}")',
-        fix_after=f'import subprocess, shlex\nsubprocess.run(["cmd", {variable or "input"}], shell=False, check=True)',
+        fix_after=f'import subprocess\nsubprocess.run(["cmd", {variable or "input"}], shell=False, check=True)',
         reference="https://owasp.org/www-community/attacks/Command_Injection",
         source="SAST",
+        cwe="CWE-78",
     )
 
 
@@ -64,20 +67,61 @@ def analyze_parsed(
     if not (parsed.sink_mask & _SINK_CMDI):
         return
 
-    tainted_cmds: Set[str] = set()
-    for i, (tag, node, _end_idx) in enumerate(parsed.events):
-        if tag == _TAG_ASSIGN:
-            track_tainted_assign(parsed, i, node, tainted_cmds, assign_taint)
+    tracker = TaintTracker(parsed, assign_taint)
+    os_modules = {"os"}
+    subprocess_modules = {"subprocess"}
+    imported_os_funcs = set()
+    imported_subproc_funcs = {}
+
+    for i, (tag, node, _end_idx, extra) in enumerate(parsed.events):
+        if tracker.handle_event(i, tag, node, extra):
+            continue
+        if tag == _TAG_IMPORT:
+            for alias in node.names:
+                bound = alias.asname or alias.name
+                if alias.name == "os":
+                    os_modules.add(bound)
+                elif alias.name == "subprocess":
+                    subprocess_modules.add(bound)
+        elif tag == _TAG_IMPORTFROM:
+            if node.module == "os":
+                for alias in node.names:
+                    if alias.name in _OS_METHODS:
+                        imported_os_funcs.add(alias.asname or alias.name)
+            elif node.module == "subprocess":
+                for alias in node.names:
+                    if alias.name in _SUBPROCESS_METHODS:
+                        imported_subproc_funcs[alias.asname or alias.name] = alias.name
         elif tag == _TAG_CALL:
             fn = node.func
             ft = type(fn)
-            call_pair = None
+            func_name = ""
+            is_subprocess = False
+            is_target = False
+
             if ft is ast.Attribute and type(fn.value) is ast.Name:
-                pair = (fn.value.id, fn.attr)
-                if pair in DANGEROUS_CALLS:
-                    call_pair = pair
-            if call_pair is not None or (ft is ast.Name and fn.id in _BARE_CMDI_FUNCS):
-                func_name = f"{call_pair[0]}.{call_pair[1]}" if call_pair else getattr(fn, "id", "command")
+                mod, attr = fn.value.id, fn.attr
+                if (mod, attr) in DANGEROUS_CALLS:
+                    func_name = f"{mod}.{attr}"
+                    is_subprocess = mod == "subprocess"
+                    is_target = True
+                elif mod in os_modules and attr in _OS_METHODS:
+                    func_name = f"{mod}.{attr}"
+                    is_target = True
+                elif mod in subprocess_modules and attr in _SUBPROCESS_METHODS:
+                    func_name = f"{mod}.{attr}"
+                    is_subprocess = True
+                    is_target = True
+            elif ft is ast.Name:
+                if fn.id in imported_subproc_funcs:
+                    func_name = f"subprocess.{imported_subproc_funcs[fn.id]}"
+                    is_subprocess = True
+                    is_target = True
+                elif fn.id in _BARE_CMDI_FUNCS or fn.id in imported_os_funcs:
+                    func_name = fn.id
+                    is_target = True
+
+            if is_target:
                 cmd_arg = extract_call_arg(node, _CMDI_KW_ARGS)
                 if cmd_arg is not None:
                     is_list_arg = isinstance(cmd_arg, (ast.List, ast.Tuple))
@@ -85,8 +129,8 @@ def analyze_parsed(
                         kw.arg == "shell" and type(kw.value) is ast.Constant and bool(kw.value.value)
                         for kw in node.keywords
                     )
-                    if not (is_list_arg and not shell_true and call_pair is not None and call_pair[0] == "subprocess"):
-                        if is_node_tainted(parsed, cmd_arg, tainted_cmds):
+                    if not (is_list_arg and not shell_true and is_subprocess):
+                        if tracker.is_tainted(cmd_arg):
                             var_name = extract_var_name(cmd_arg) or "input"
                             findings.append(_make_finding(
                                 endpoint, file_path, node.lineno, parsed.get_line_text(node.lineno), func_name, var_name

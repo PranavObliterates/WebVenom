@@ -64,7 +64,9 @@ def admin():
     # VULN: Hardcoded credentials in source
     admin_password = "supersecret123"
     api_token = "sk-1234567890abcdef"
-    return f"<h1>Admin Panel</h1>"
+    if admin_password and api_token:
+        return "<h1>Admin Panel</h1>"
+    return "Unauthorized"
 
 
 @app.route("/redirect")

@@ -64,6 +64,8 @@ def _baseline_error(path: str, status_code: int, body: str) -> Finding:
         fix_after="return a generic error response; log the exception securely",
         source="DAST",
         confidence="MEDIUM",
+        rule_id="PYSEC-DAST-002",
+        cwe="CWE-209",
     )
 
 
@@ -83,8 +85,9 @@ def _run_baseline(client, path: str, safe_path: Optional[str] = None) -> List[Fi
 def _run_canary(client, path: str, safe_path: Optional[str] = None) -> List[Finding]:
     """Send a harmless unique marker to detect reflected response content."""
     target = safe_path if safe_path is not None else _safe_path(path)
+    sep = "&" if "?" in target else "?"
     try:
-        response = client.get(f"{target}?q={_CANARY}")
+        response = client.get(f"{target}{sep}q={_CANARY}")
     except Exception:
         logger.debug("Canary request failed for %s", path, exc_info=True)
         return []

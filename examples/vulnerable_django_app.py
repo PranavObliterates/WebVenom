@@ -6,10 +6,9 @@ It contains: SQL injection, XSS, debug mode, weak secret, no CSRF middleware.
 
 Usage:
     from examples.vulnerable_django_app import application
-    from security_scanner import scan_app
+    from webvenom import scan_app
     result = scan_app(application, framework="django")
 """
-import os
 import sqlite3
 import django
 from django.conf import settings

@@ -17,12 +17,14 @@ _SARIF_LEVEL_MAP = {
     Severity.INFO: "note",
 }
 
-_IGNORED_FILES = frozenset(("app configuration", "settings.py", "(dynamic test)"))
-
-
-def _severity_to_sarif_level(severity: Severity) -> str:
-    """Map internal severity to SARIF level (error, warning, note, none)."""
-    return _SARIF_LEVEL_MAP.get(severity, "warning")
+_IGNORED_FILES = frozenset((
+    "app configuration",
+    "app config",
+    "settings.py",
+    "(dynamic test)",
+    "(passive dynamic check)",
+    "HTTP response",
+))
 
 
 def generate_sarif_report(result: ScanResult) -> Dict[str, Any]:
@@ -67,7 +69,7 @@ def generate_sarif_report(result: ScanResult) -> Dict[str, Any]:
                             "uriBaseId": "%SRCROOT%",
                         },
                         "region": {
-                            "startLine": f.line if f.line > 1 else 1,
+                            "startLine": f.line if f.line >= 1 else 1,
                             "snippet": {
                                 "text": f.code_snippet,
                             },
@@ -81,6 +83,7 @@ def generate_sarif_report(result: ScanResult) -> Dict[str, Any]:
                 "source": f.source,
                 "endpoint": f.endpoint,
                 "status": f.status,
+                "ruleId": f.rule_id or rule_id,
                 "cwe": f.cwe,
             },
         })

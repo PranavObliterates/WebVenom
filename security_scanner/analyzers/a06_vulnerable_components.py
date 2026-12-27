@@ -19,16 +19,21 @@ from ..models.finding import Finding, Severity, VulnerabilityType
 MANIFEST_NAMES = ("requirements.txt", "requirements-dev.txt", "Pipfile", "pyproject.toml")
 _IGNORED_DIRS = frozenset({".git", ".venv", "venv", "__pycache__", "node_modules"})
 
-_REQ_PINNED_LINE_RE = re.compile(
-    r"^\s*([A-Za-z0-9][A-Za-z0-9_.-]*)(?:\[[^\]]+\])?\s*==\s*([A-Za-z0-9_.+-]+)"
+_EXACT_VERSION_BOUNDARY_RE = re.compile(
+    r"^\s*([A-Za-z0-9][A-Za-z0-9_.-]*)(?:\[[^\]]+\])?\s*===?\s*([A-Za-z0-9][A-Za-z0-9_.+-]*)(?:\s*(?:;|--|\s|$))"
 )
 _REQ_NAME_RE = re.compile(r"^([A-Za-z0-9][A-Za-z0-9_.-]*)(?:\[[^\]]+\])?\s*(.*)$")
-_REQ_EXACT_REST_RE = re.compile(r"^\s*===?\s*[A-Za-z0-9_.+-]+")
+_REQ_EXACT_REST_RE = re.compile(r"^\s*===?\s*[A-Za-z0-9][A-Za-z0-9_.+-]*(?:\s*(?:--|\s|$))")
 _DEP_SPEC_NAME_RE = re.compile(r"^\s*([A-Za-z0-9][A-Za-z0-9_.-]*)(?:\[[^\]]+\])?\s*(.*)$")
 _DEP_VERSION_RE = re.compile(r"^(?:===?|~=|>=|<=|>|<)\s*([A-Za-z0-9_.+-]+)")
-_DEP_EXACT_RE = re.compile(
-    r"^\s*([A-Za-z0-9][A-Za-z0-9_.-]*)(?:\[[^\]]+\])?\s*===?\s*([A-Za-z0-9_.+-]+)"
-)
+_PIPFILE_EXACT_SPEC_RE = re.compile(r"^\s*===?\s*([A-Za-z0-9][A-Za-z0-9_.+-]*)\s*$")
+_DB_SEVERITY_MAP = {
+    "CRITICAL": Severity.CRITICAL,
+    "HIGH": Severity.HIGH,
+    "MODERATE": Severity.MEDIUM,
+    "MEDIUM": Severity.MEDIUM,
+    "LOW": Severity.LOW,
+}
 
 
 def _walk_manifests(root: str):
@@ -44,6 +49,37 @@ def _walk_manifests(root: str):
                 yield manifest, os.path.join(current, manifest)
 
 
+def _extract_pipfile_entry(stripped: str) -> Tuple[str, str, bool]:
+    """Parse one non-empty Pipfile entry line, returning (package_name, exact_version, is_exact)."""
+    try:
+        parsed = tomllib.loads(stripped)
+    except Exception:
+        parsed = None
+
+    if isinstance(parsed, dict) and len(parsed) == 1:
+        pkg, raw_spec = next(iter(parsed.items()))
+        if isinstance(raw_spec, str):
+            spec_str = raw_spec
+        elif isinstance(raw_spec, dict):
+            spec_str = str(raw_spec.get("version", ""))
+        else:
+            spec_str = ""
+        m = _PIPFILE_EXACT_SPEC_RE.match(spec_str)
+        if m and not m.group(1).endswith("."):
+            return pkg.strip(), m.group(1), True
+        return pkg.strip(), "", False
+
+    clean = stripped.split("#", 1)[0].strip()
+    if "=" not in clean:
+        return "", "", False
+    package, spec = clean.split("=", 1)
+    version = spec.strip().strip("\"'")
+    m = _PIPFILE_EXACT_SPEC_RE.match(version)
+    if m and not m.group(1).endswith("."):
+        return package.strip(), m.group(1), True
+    return package.strip(), "", False
+
+
 def _collect_manifests(
     root: str,
     collect_findings: bool = True,
@@ -56,10 +92,12 @@ def _collect_manifests(
     for manifest, path in _walk_manifests(root):
         if manifest == "pyproject.toml":
             try:
-                dependencies = _read_pyproject(path).get("project", {}).get("dependencies", [])
+                dependencies = _read_pyproject(path).get("project", {}).get("dependencies") or []
             except (OSError, ValueError, ImportError):
                 continue
             for line_number, spec in enumerate(dependencies, 1):
+                if not isinstance(spec, str):
+                    continue
                 name, version = _exact_requirement(spec)
                 if name and version:
                     if collect_pinned:
@@ -80,24 +118,26 @@ def _collect_manifests(
                 with open(path, encoding="utf-8") as handle:
                     section = ""
                     for line_number, raw in enumerate(handle, 1):
-                        stripped = raw.strip()
-                        if stripped.startswith("[") and stripped.endswith("]"):
-                            section = stripped[1:-1]
+                        no_comment = raw.split("#", 1)[0].strip()
+                        if not no_comment:
                             continue
-                        if section not in ("packages", "dev-packages") or "=" not in stripped:
+                        if no_comment.startswith("[") and no_comment.endswith("]"):
+                            section = no_comment[1:-1].strip()
                             continue
-                        package, spec = stripped.split("=", 1)
-                        version = spec.strip().strip("\"'")
-                        is_exact = version != "*" and version.startswith("==")
+                        if section not in ("packages", "dev-packages") or "=" not in no_comment:
+                            continue
+                        pkg_name, exact_ver, is_exact = _extract_pipfile_entry(raw.strip())
+                        if not pkg_name:
+                            continue
                         if is_exact:
                             if collect_pinned:
-                                packages.append((package.strip(), version[2:].strip(), path, line_number))
+                                packages.append((pkg_name, exact_ver, path, line_number))
                         elif collect_findings:
                             findings.append(_finding(
                                 path,
                                 line_number,
-                                stripped,
-                                f"Dependency '{package.strip()}' is not pinned to an exact version.",
+                                raw.strip(),
+                                f"Dependency '{pkg_name}' is not pinned to an exact version.",
                                 "Pin production dependencies to exact versions and update them through a reviewed process.",
                                 VulnerabilityType.UNPINNED_DEPENDENCY,
                             ))
@@ -109,8 +149,9 @@ def _collect_manifests(
             with open(path, encoding="utf-8") as handle:
                 for line_number, raw in enumerate(handle, 1):
                     if collect_pinned:
-                        match = _REQ_PINNED_LINE_RE.match(raw.split("#", 1)[0])
-                        if match:
+                        clean = raw.split("#", 1)[0]
+                        match = _EXACT_VERSION_BOUNDARY_RE.match(clean)
+                        if match and not match.group(2).endswith("."):
                             packages.append((match.group(1), match.group(2), path, line_number))
                     if collect_findings:
                         name, pinned = _requirement_name(raw)
@@ -147,21 +188,34 @@ def _query_osv_single(requests_mod, name: str, version: str, timeout: float):
     return response.json().get("vulns", [])
 
 
+def _resolve_advisory_severity(advisory: dict) -> Severity:
+    """Resolve Severity from numeric CVSS scores or OSV database_specific metadata."""
+    for severity_entry in advisory.get("severity", []):
+        try:
+            score = float(severity_entry.get("score", ""))
+            if score >= 9.0:
+                return Severity.CRITICAL
+            if score >= 7.0:
+                return Severity.HIGH
+            if score >= 4.0:
+                return Severity.MEDIUM
+            return Severity.LOW
+        except (TypeError, ValueError):
+            continue
+    db_spec = advisory.get("database_specific")
+    if isinstance(db_spec, dict):
+        sev_label = str(db_spec.get("severity", "")).upper()
+        if sev_label in _DB_SEVERITY_MAP:
+            return _DB_SEVERITY_MAP[sev_label]
+    return Severity.MEDIUM
+
+
 def _advisories_to_findings(
     advisories: list, name: str, version: str, path: str, line_number: int
 ) -> List[Finding]:
     out: List[Finding] = []
     for advisory in advisories:
-        severity = Severity.MEDIUM
-        for severity_entry in advisory.get("severity", []):
-            try:
-                score = float(severity_entry.get("score", "0"))
-                if score >= 7:
-                    severity = Severity.HIGH
-                elif score >= 4:
-                    severity = Severity.MEDIUM
-            except (TypeError, ValueError):
-                continue
+        severity = _resolve_advisory_severity(advisory)
         vuln_id = advisory.get("id", "OSV advisory")
         out.append(Finding(
             vuln_type=VulnerabilityType.DEPENDENCY_VULNERABILITY,
@@ -249,13 +303,15 @@ def audit_dependencies(
 
 
 def _requirement_name(line: str) -> Tuple[str, bool]:
-    line = line.split("#", 1)[0].strip()
+    line = line.split("#", 1)[0].split(";", 1)[0].strip()
     if not line or line.startswith(("-", "[", "git+", "http")):
         return "", False
     match = _REQ_NAME_RE.match(line)
     if not match:
         return "", False
-    return match.group(1), bool(_REQ_EXACT_REST_RE.search(match.group(2)))
+    rest = match.group(2)
+    is_exact = bool(_REQ_EXACT_REST_RE.search(rest)) and ".*" not in rest
+    return match.group(1), is_exact
 
 
 def _read_pyproject(path: str) -> dict:
@@ -273,8 +329,8 @@ def _parse_dependency_string(spec: str) -> Tuple[str, str]:
 
 def _exact_requirement(spec: str) -> Tuple[str, str]:
     clean = spec.split(";", 1)[0].strip()
-    exact_match = _DEP_EXACT_RE.match(clean)
-    if exact_match:
+    exact_match = _EXACT_VERSION_BOUNDARY_RE.match(clean)
+    if exact_match and not exact_match.group(2).endswith("."):
         return exact_match.group(1), exact_match.group(2)
     name, _ = _parse_dependency_string(spec)
     return (name, "") if name else ("", "")

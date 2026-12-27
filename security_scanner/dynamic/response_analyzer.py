@@ -1,4 +1,5 @@
 """Response analyzer — examines HTTP responses for signs of vulnerabilities."""
+import re
 from typing import List, Mapping
 from ..models.finding import Finding, Severity, VulnerabilityType
 
@@ -41,6 +42,36 @@ _RECOMMENDED_HEADER_SPECS = tuple(
     for header_name, (severity, explanation) in RECOMMENDED_HEADERS.items()
 )
 
+_COOKIE_SPLIT_RE = re.compile(r",\s*(?=[!#$%&'*+\-.^_`|~0-9A-Za-z]+=)")
+
+
+def _extract_set_cookie_values(response_headers: Mapping) -> List[str]:
+    """Extract individual Set-Cookie header strings without breaking Expires commas."""
+    if hasattr(response_headers, "getlist"):
+        values = response_headers.getlist("Set-Cookie")  # type: ignore[attr-defined]
+        if values:
+            return [str(v) for v in values if v]
+    if hasattr(response_headers, "get_list"):
+        try:
+            values = response_headers.get_list("set-cookie", split_commas=False)  # type: ignore[attr-defined]
+        except TypeError:
+            values = response_headers.get_list("set-cookie")  # type: ignore[attr-defined]
+        if values:
+            return [str(v) for v in values if v]
+
+    raw_val = response_headers.get("Set-Cookie", "")
+    if not raw_val:
+        for k, v in response_headers.items():
+            if (k.lower() if isinstance(k, str) else str(k).lower()) == "set-cookie":
+                raw_val = v
+                break
+    if not raw_val:
+        return []
+    if isinstance(raw_val, (list, tuple)):
+        return [str(v) for v in raw_val if v]
+    raw_str = str(raw_val)
+    return [part.strip() for part in _COOKIE_SPLIT_RE.split(raw_str) if part.strip()]
+
 
 def check_security_headers(response_headers: Mapping, endpoint: str) -> List[Finding]:
     """Check response headers for missing security headers.
@@ -71,6 +102,7 @@ def check_security_headers(response_headers: Mapping, endpoint: str) -> List[Fin
             fix_before="# No security headers set",
             fix_after=fix_after,
             source="DAST",
+            cwe="CWE-693",
         ))
     return findings
 
@@ -80,70 +112,74 @@ def check_cookie_security(response_headers: Mapping, endpoint: str) -> List[Find
 
     Checks for: HttpOnly, Secure, SameSite flags.
     """
-    set_cookie = response_headers.get("Set-Cookie", "")
-    if not set_cookie:
-        for k, v in response_headers.items():
-            if (k.lower() if isinstance(k, str) else str(k).lower()) == "set-cookie":
-                set_cookie = v
-                break
-    if not set_cookie:
+    cookies = _extract_set_cookie_values(response_headers)
+    if not cookies:
         return []
 
     findings: List[Finding] = []
-    cookie_lower = set_cookie.lower()
-    snippet = f"Set-Cookie: {set_cookie[:80]}..."
+    for set_cookie in cookies:
+        parts = set_cookie.split(";")
+        attrs = {
+            part.strip().split("=", 1)[0].lower()
+            for part in parts[1:]
+            if part.strip()
+        }
+        cookie_preview = f"{set_cookie[:70]}..." if len(set_cookie) > 70 else set_cookie
 
-    if "httponly" not in cookie_lower:
-        findings.append(Finding(
-            vuln_type=VulnerabilityType.INSECURE_COOKIE,
-            severity=Severity.MEDIUM,
-            endpoint=endpoint,
-            file="HTTP response",
-            line=0,
-            code_snippet=snippet,
-            explanation=(
-                "Cookie is missing the HttpOnly flag. Without it, JavaScript "
-                "can access the cookie via document.cookie, making it easy for "
-                "XSS attacks to steal session tokens."
-            ),
-            fix_recommendation="Add HttpOnly flag to sensitive cookies.",
-            fix_before='response.set_cookie("session", value)',
-            fix_after='response.set_cookie("session", value, httponly=True)',
-            source="DAST",
-        ))
+        if "httponly" not in attrs:
+            findings.append(Finding(
+                vuln_type=VulnerabilityType.INSECURE_COOKIE,
+                severity=Severity.MEDIUM,
+                endpoint=endpoint,
+                file="HTTP response",
+                line=0,
+                code_snippet=f"Set-Cookie (missing HttpOnly): {cookie_preview}",
+                explanation=(
+                    "Cookie is missing the HttpOnly flag. Without it, JavaScript "
+                    "can access the cookie via document.cookie, making it easy for "
+                    "XSS attacks to steal session tokens."
+                ),
+                fix_recommendation="Add HttpOnly flag to sensitive cookies.",
+                fix_before='response.set_cookie("session", value)',
+                fix_after='response.set_cookie("session", value, httponly=True)',
+                source="DAST",
+                cwe="CWE-1004",
+            ))
 
-    if "secure" not in cookie_lower:
-        findings.append(Finding(
-            vuln_type=VulnerabilityType.INSECURE_COOKIE,
-            severity=Severity.LOW,
-            endpoint=endpoint,
-            file="HTTP response",
-            line=0,
-            code_snippet=snippet,
-            explanation=(
-                "Cookie is missing the Secure flag. Without it, the cookie "
-                "can be sent over unencrypted HTTP, allowing interception."
-            ),
-            fix_recommendation="Add Secure flag to cookies.",
-            fix_before='response.set_cookie("session", value)',
-            fix_after='response.set_cookie("session", value, secure=True)',
-            source="DAST",
-        ))
+        if "secure" not in attrs:
+            findings.append(Finding(
+                vuln_type=VulnerabilityType.INSECURE_COOKIE,
+                severity=Severity.LOW,
+                endpoint=endpoint,
+                file="HTTP response",
+                line=0,
+                code_snippet=f"Set-Cookie (missing Secure): {cookie_preview}",
+                explanation=(
+                    "Cookie is missing the Secure flag. Without it, the cookie "
+                    "can be sent over unencrypted HTTP, allowing interception."
+                ),
+                fix_recommendation="Add Secure flag to cookies.",
+                fix_before='response.set_cookie("session", value)',
+                fix_after='response.set_cookie("session", value, secure=True)',
+                source="DAST",
+                cwe="CWE-614",
+            ))
 
-    if "samesite" not in cookie_lower:
-        findings.append(Finding(
-            vuln_type=VulnerabilityType.INSECURE_COOKIE,
-            severity=Severity.MEDIUM,
-            endpoint=endpoint,
-            file="HTTP response",
-            line=0,
-            code_snippet=snippet,
-            explanation="Cookie is missing SameSite, allowing cross-site requests to carry the cookie.",
-            fix_recommendation="Set SameSite=Lax or SameSite=Strict for session cookies.",
-            fix_before='response.set_cookie("session", value)',
-            fix_after='response.set_cookie("session", value, samesite="Lax")',
-            source="DAST",
-        ))
+        if "samesite" not in attrs:
+            findings.append(Finding(
+                vuln_type=VulnerabilityType.INSECURE_COOKIE,
+                severity=Severity.MEDIUM,
+                endpoint=endpoint,
+                file="HTTP response",
+                line=0,
+                code_snippet=f"Set-Cookie (missing SameSite): {cookie_preview}",
+                explanation="Cookie is missing SameSite, allowing cross-site requests to carry the cookie.",
+                fix_recommendation="Set SameSite=Lax or SameSite=Strict for session cookies.",
+                fix_before='response.set_cookie("session", value)',
+                fix_after='response.set_cookie("session", value, samesite="Lax")',
+                source="DAST",
+                cwe="CWE-1275",
+            ))
 
     return findings
 
@@ -157,7 +193,7 @@ def check_response_hardening(response_headers: Mapping, endpoint: str) -> List[F
         if kl == "server":
             server = v if isinstance(v, str) else str(v)
         elif kl == "access-control-allow-origin":
-            acao = v if isinstance(v, str) else str(v)
+            acao = (v if isinstance(v, str) else str(v)).strip()
 
     if not server and acao != "*":
         return []

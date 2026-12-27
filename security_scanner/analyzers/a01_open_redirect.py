@@ -1,16 +1,14 @@
 """Open Redirect detection via AST analysis — finds unvalidated user-controlled redirects."""
 import ast
-from typing import Dict, List, Optional, Set
+from typing import Dict, List, Optional
 from .base import (
     BaseAnalyzer,
+    TaintTracker,
     _ParsedSource,
     _SINK_REDIRECT,
-    _TAG_ASSIGN,
     _TAG_CALL,
     extract_call_arg,
     extract_var_name,
-    is_node_tainted,
-    track_tainted_assign,
 )
 from ..models.finding import Finding, Severity, VulnerabilityType
 
@@ -33,17 +31,19 @@ def _make_finding(endpoint: str, file_path: str, line: int, code: str, variable:
         ),
         fix_recommendation=(
             "Validate redirect targets against an allowed whitelist or verify that "
-            "the URL is relative (e.g., using urllib.parse.urlparse and checking netloc is empty)."
+            "the URL is relative (e.g., using urllib.parse.urlparse and checking netloc and scheme are empty)."
         ),
         fix_before=f"redirect({variable})",
         fix_after=(
             f"from urllib.parse import urlparse\n"
-            f"if not urlparse({variable}).netloc:\n"
+            f"parsed_url = urlparse({variable})\n"
+            f"if not parsed_url.netloc and not parsed_url.scheme:\n"
             f"    return redirect({variable})\n"
             f'return redirect("/")'
         ),
         reference="https://cheatsheetseries.owasp.org/cheatsheets/Unvalidated_Redirects_and_Forwards_Cheat_Sheet.html",
         source="SAST",
+        cwe="CWE-601",
     )
 
 
@@ -58,11 +58,11 @@ def analyze_parsed(
     if not (parsed.sink_mask & _SINK_REDIRECT):
         return
 
-    tainted_urls: Set[str] = set()
-    for i, (tag, node, _end_idx) in enumerate(parsed.events):
-        if tag == _TAG_ASSIGN:
-            track_tainted_assign(parsed, i, node, tainted_urls, assign_taint)
-        elif tag == _TAG_CALL:
+    tracker = TaintTracker(parsed, assign_taint)
+    for i, (tag, node, _end_idx, extra) in enumerate(parsed.events):
+        if tracker.handle_event(i, tag, node, extra):
+            continue
+        if tag == _TAG_CALL:
             fn = node.func
             ft = type(fn)
             if ft is ast.Name:
@@ -74,7 +74,7 @@ def analyze_parsed(
 
             if func_name in _REDIRECT_FUNCS:
                 target_arg = extract_call_arg(node, _REDIRECT_KW_ARGS)
-                if target_arg is not None and is_node_tainted(parsed, target_arg, tainted_urls):
+                if target_arg is not None and tracker.is_tainted(target_arg):
                     var_name = extract_var_name(target_arg) or "url"
                     findings.append(_make_finding(
                         endpoint, file_path, node.lineno, parsed.get_line_text(node.lineno), var_name

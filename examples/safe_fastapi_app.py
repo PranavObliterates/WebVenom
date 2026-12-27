@@ -4,7 +4,7 @@ Scanner should produce ZERO code-level vulnerability findings.
 
 Usage:
     from examples.safe_fastapi_app import app
-    from security_scanner import scan_app
+    from webvenom import scan_app
     result = scan_app(app, dynamic=False)
 """
 import os

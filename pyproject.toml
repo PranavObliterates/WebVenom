@@ -1,16 +1,44 @@
 [build-system]
-requires = ["setuptools>=68.0", "wheel"]
+requires = ["setuptools>=77.0", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "webvenom"
 version = "0.3.0"
-description = "OWASP Top 10 SAST + DAST Security Scanner for Python Web Applications with Gemini AI Reporting"
+description = "OWASP Top 10 SAST and bounded DAST security scanner for Python web applications"
 readme = "README.md"
 requires-python = ">=3.9"
 license = "MIT"
+license-files = ["LICENSE"]
 authors = [
-    { name = "Pranav Shinde" }
+    { name = "Pranav Shinde" },
+]
+keywords = [
+    "security",
+    "sast",
+    "dast",
+    "owasp",
+    "scanner",
+    "flask",
+    "django",
+    "fastapi",
+    "sarif",
+]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Information Technology",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.9",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Security",
+    "Topic :: Software Development :: Quality Assurance",
+    "Topic :: Software Development :: Testing",
 ]
 dependencies = [
     "flask>=2.0",
@@ -28,10 +56,28 @@ browser = [
 dev = [
     "pytest>=7.0",
     "coverage>=7.0",
+    "django>=4.2",
+    "fastapi>=0.100",
+    "httpx>=0.24",
+    "ruff>=0.4",
 ]
+
+[project.urls]
+Homepage = "https://github.com/PranavObliterates/WebVenom"
+Repository = "https://github.com/PranavObliterates/WebVenom"
+Issues = "https://github.com/PranavObliterates/WebVenom/issues"
 
 [project.scripts]
 webvenom = "webvenom.cli:main"
 
 [tool.setuptools.packages.find]
 include = ["security_scanner*", "webvenom*"]
+
+[tool.ruff]
+target-version = "py39"
+
+[tool.ruff.lint.per-file-ignores]
+# Django inline apps must call django.setup() before importing django.http / django.core.wsgi.
+"examples/safe_django_app.py" = ["E402"]
+"examples/vulnerable_django_app.py" = ["E402"]
+"scripts/evaluate_django.py" = ["E402"]

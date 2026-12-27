@@ -4,7 +4,7 @@ Used for security scanner testing and evaluation benchmarks.
 
 Usage:
     from examples.vulnerable_fastapi_app import app
-    from security_scanner import scan_app
+    from webvenom import scan_app
     result = scan_app(app, dynamic=False)
 """
 import os

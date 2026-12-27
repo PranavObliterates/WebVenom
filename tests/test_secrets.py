@@ -105,3 +105,11 @@ secret_key = "my_super_secret_key"
         assert f.fix_before != ""
         assert f.fix_after != ""
         assert "environ" in f.fix_after.lower() or "os" in f.fix_after.lower()
+
+    def test_annassign_secret_and_safe_oauth_url(self):
+        """Annotated secret assignments are detected while non-credential URLs are ignored."""
+        vuln_src = 'api_key: str = "sk-1234567890abcdef"\n'
+        assert len(SecretsAnalyzer("/cfg", "test.py", vuln_src).analyze()) == 1
+
+        safe_src = 'auth_url: str = "https://accounts.example.com/oauth2/authorize"\n'
+        assert len(SecretsAnalyzer("/cfg", "test.py", safe_src).analyze()) == 0

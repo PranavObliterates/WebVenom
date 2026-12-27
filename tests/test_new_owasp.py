@@ -660,6 +660,174 @@ exec(user_script)
     assert findings[0].vuln_type == VulnerabilityType.COMMAND_INJECTION
 
 
+def test_taint_annassign_augassign_and_boolop_detected():
+    """Annotated assignments, += concatenation, and `or` fallbacks retain taint."""
+    sqli_ann = '''
+def view():
+    uid: str = request.args.get("id")
+    return f"SELECT * FROM users WHERE id = {uid}"
+'''
+    assert len(SQLInjectionAnalyzer("/u", "app.py", sqli_ann).analyze()) == 1
+
+    sqli_aug = '''
+def view():
+    q = "SELECT * FROM users WHERE id = "
+    q += request.args.get("id")
+    return q
+'''
+    assert len(SQLInjectionAnalyzer("/u", "app.py", sqli_aug).analyze()) == 1
+
+    xss_aug = '''
+def view():
+    html = "<div>"
+    html += request.args.get("q")
+    return html
+'''
+    assert len(XSSAnalyzer("/s", "app.py", xss_aug).analyze()) == 1
+
+    redir_boolop = '''
+def view():
+    return redirect(request.args.get("next") or "/")
+'''
+    assert len(OpenRedirectAnalyzer("/r", "app.py", redir_boolop).analyze()) == 1
 
 
+def test_sanitization_reassignment_clears_taint_while_conditional_keeps_taint():
+    """Unconditional sanitization clears taint, while if/else branches stay tainted."""
+    safe_reassigned_int = '''
+def view():
+    uid = request.args.get("id")
+    uid = int(uid)
+    return f"SELECT * FROM users WHERE id = {uid}"
+'''
+    assert len(SQLInjectionAnalyzer("/u", "app.py", safe_reassigned_int).analyze()) == 0
 
+    safe_html_escape = '''
+def view():
+    q = html.escape(request.args.get("q", ""))
+    return f"<h1>{q}</h1>"
+'''
+    assert len(XSSAnalyzer("/s", "app.py", safe_html_escape).analyze()) == 0
+
+    safe_secure_filename_reassign = '''
+def view():
+    fn = request.args.get("file")
+    fn = secure_filename(fn)
+    return open(f"uploads/{fn}")
+'''
+    assert len(PathTraversalAnalyzer("/d", "app.py", safe_secure_filename_reassign).analyze()) == 0
+
+    cond_branch_vuln = '''
+def view(flag):
+    if flag:
+        uid = request.args.get("id")
+    else:
+        uid = "1"
+    return f"SELECT * FROM users WHERE id = {uid}"
+'''
+    assert len(SQLInjectionAnalyzer("/u", "app.py", cond_branch_vuln).analyze()) == 1
+
+
+def test_class_based_view_scope_isolation_and_method_params():
+    """Sibling CBV methods stay isolated while method parameters are tracked."""
+    cbv_safe_sibling = '''
+class MyView:
+    def post(self, request):
+        name = request.POST.get("name")
+    def get(self, request):
+        name = "Guest"
+        return f"<h1>{name}</h1>"
+'''
+    assert len(XSSAnalyzer("/v", "views.py", cbv_safe_sibling).analyze()) == 0
+
+    cbv_vuln_param = '''
+class MyView:
+    def get(self, request, user_id):
+        return f"SELECT * FROM users WHERE id = {user_id}"
+'''
+    assert len(SQLInjectionAnalyzer("/v", "views.py", cbv_vuln_param).analyze()) == 1
+
+
+def test_ssrf_requests_request_and_non_url_kwarg_guard():
+    """requests.request('GET', user_url) is detected and client.get(user_id=...) is not."""
+    vuln = '''
+url = request.args.get("url")
+requests.request("GET", url)
+'''
+    assert len(SSRFAnalyzer("/p", "app.py", vuln).analyze()) == 1
+
+    safe = '''
+uid = request.args.get("id")
+client.get(user_id=uid)
+'''
+    assert len(SSRFAnalyzer("/p", "app.py", safe).analyze()) == 0
+
+
+def test_yaml_positional_safeloader_and_unsafe_load():
+    """Positional yaml.SafeLoader is safe while yaml.unsafe_load is always flagged."""
+    safe = '''
+import yaml
+data = yaml.load(request.data, yaml.SafeLoader)
+'''
+    assert len(DeserializationAnalyzer("/y", "app.py", safe).analyze()) == 0
+
+    unsafe = '''
+import yaml
+data = yaml.unsafe_load(request.data, Loader=yaml.SafeLoader)
+'''
+    assert len(DeserializationAnalyzer("/y", "app.py", unsafe).analyze()) == 1
+
+    from_yaml = '''
+from yaml import load
+data = load(request.data)
+'''
+    assert len(DeserializationAnalyzer("/y", "app.py", from_yaml).analyze()) == 1
+
+
+def test_command_injection_import_aliases_and_crypto_edges():
+    """Subprocess import aliases and Crypto.Hash/usedforsecurity=False are handled accurately."""
+    subproc = '''
+from subprocess import run
+cmd = request.args.get("cmd")
+run(cmd, shell=True)
+'''
+    assert len(CommandInjectionAnalyzer("/c", "app.py", subproc).analyze()) == 1
+
+    crypto_vuln = '''
+import Crypto.Hash.MD5
+h = Crypto.Hash.MD5.new(b"data")
+'''
+    assert len(WeakCryptoAnalyzer("/h", "app.py", crypto_vuln).analyze()) == 1
+
+    crypto_safe = '''
+import hashlib
+h = hashlib.md5(b"data", usedforsecurity=False)
+'''
+    assert len(WeakCryptoAnalyzer("/h", "app.py", crypto_safe).analyze()) == 0
+
+
+def test_jwt_reports_both_verify_false_and_hardcoded_secret_and_ignores_codecs():
+    """jwt.decode with verify=False also reports hardcoded keys; codecs.decode is ignored."""
+    from security_scanner.analyzers.a07_broken_authentication import JWTAnalyzer
+
+    vuln = '''
+import jwt
+payload = jwt.decode(token, "hardcoded-jwt-secret", verify=False)
+'''
+    findings = JWTAnalyzer("/auth", "app.py", vuln).analyze()
+    vtypes = {f.vuln_type for f in findings}
+    assert VulnerabilityType.JWT_VULNERABILITY in vtypes
+    assert VulnerabilityType.HARDCODED_SECRET in vtypes
+
+    kw_key_vuln = '''
+import jwt
+payload = jwt.decode(token, key="hardcoded-jwt-secret", algorithms=["HS256"])
+'''
+    kw_findings = JWTAnalyzer("/auth", "app.py", kw_key_vuln).analyze()
+    assert any(f.vuln_type == VulnerabilityType.HARDCODED_SECRET for f in kw_findings)
+
+    safe_codecs = '''
+from codecs import decode
+text = decode(b"abc", "utf-8")
+'''
+    assert len(JWTAnalyzer("/auth", "app.py", safe_codecs).analyze()) == 0

@@ -8,13 +8,13 @@ app.secret_key = "12345" # VULN: Short secret
 def profile():
     user_id = request.args.get("id")
     name = request.args.get("name", "User")
-    
+
     # VULN: SQLi
     conn = sqlite3.connect("test.db")
     query = f"SELECT * FROM users WHERE id = {user_id}"
-    user = conn.execute(query).fetchone()
+    conn.execute(query).fetchone()
     conn.close()
-    
+
     # VULN: XSS via render_template_string
     template = f"<h1>Profile for {name}</h1>"
     return render_template_string(template)

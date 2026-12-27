@@ -1,4 +1,4 @@
-"""Reporting modules for console, HTML, JSON, and PDF reports."""
+"""Reporting modules for console, HTML, JSON, SARIF, and PDF reports."""
 from .console import print_report
 from .json_report import save_json_report, generate_json_report
 from .html_report import save_html_report, generate_html_report

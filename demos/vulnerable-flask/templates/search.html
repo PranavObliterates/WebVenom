@@ -7,7 +7,7 @@
     <button type="submit">Search</button>
   </form>
 
-  <!-- ❌ REFLECTED XSS: query echoed without escaping -->
+  <!-- VULNERABLE REFLECTED XSS: query echoed without escaping -->
   <p>Results for: <strong>{{ query | safe }}</strong></p>
 
   {% if results %}
