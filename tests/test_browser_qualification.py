@@ -1,0 +1,82 @@
+"""Actual browser safety tests against exclusively local synthetic servers."""
+from contextlib import contextmanager
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import os
+import threading
+from urllib.parse import urlparse
+
+import pytest
+
+from security_scanner.dynamic.remote import scan_remote_url
+
+
+@contextmanager
+def server(handler):
+    httpd = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield httpd, f"http://127.0.0.1:{httpd.server_port}"
+    finally:
+        httpd.shutdown()
+        thread.join(timeout=2)
+        httpd.server_close()
+
+
+def test_browser_budget_scope_redirect_and_mutation():
+    pytest.importorskip("playwright")
+    observed = []
+    outside = []
+
+    class Foreign(BaseHTTPRequestHandler):
+        def do_GET(self):
+            outside.append(self.path)
+            self.send_response(200)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+        def log_message(self, *args):
+            pass
+
+    with server(Foreign) as (_, foreign_url):
+        class Target(BaseHTTPRequestHandler):
+            def do_GET(self):
+                observed.append(("GET", self.path))
+                path = urlparse(self.path).path
+                if path == "/redirect":
+                    self.send_response(302)
+                    self.send_header("Location", foreign_url + "/redirected")
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
+                body = (
+                    f'<html><div id="out"></div><img src="{foreign_url}/image">'
+                    '<img src="/redirect"><script>'
+                    'document.getElementById("out").innerHTML = new URLSearchParams(location.search).get("pysecure_browser");'
+                    'fetch("/mutation", {method:"POST",body:"synthetic"}).catch(()=>{});'
+                    '</script></html>'
+                ).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def do_POST(self):
+                observed.append(("POST", self.path))
+                self.send_response(204)
+                self.end_headers()
+
+            def log_message(self, *args):
+                pass
+
+        with server(Target) as (_, target_url):
+            result = scan_remote_url(target_url, max_pages=1, max_depth=0,
+                                     max_requests=5, delay=0.1, browser=True)
+    if not result.browser_pages_tested and os.environ.get("WEBVENOM_REQUIRE_BROWSER") != "1":
+        pytest.skip("Optional Chromium unavailable")
+    assert result.browser_pages_tested == 1, result.warnings
+    assert any(f.rule_id == "PYSEC-DAST-003" and f.status == "potential" for f in result.findings)
+    assert not outside
+    assert all(method == "GET" for method, _ in observed)
+    assert len(observed) == result.requests_attempted <= 5

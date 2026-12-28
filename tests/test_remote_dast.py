@@ -137,8 +137,10 @@ def test_optional_browser_finds_rendered_pages_and_dom_html_sink(local_http_serv
         browser=True,
     )
     if result.browser_pages_tested == 0:
-        assert any("Browser scan failed" in warning for warning in result.warnings)
-        return
+        import os
+        if os.environ.get("WEBVENOM_REQUIRE_BROWSER") == "1":
+            pytest.fail(f"Browser required but unavailable: {result.warnings}")
+        pytest.skip("Optional Chromium browser unavailable")
     assert result.browser_pages_tested == 3
     assert any(f.rule_id == "PYSEC-DAST-003" for f in result.findings)
 

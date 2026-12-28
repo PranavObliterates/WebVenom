@@ -1,6 +1,6 @@
 # Security correctness workstream handoff
 
-Base: 7103822d162efb357b8f616c3c51a4f9cea6d2ec. Branch: fix/security-correctness-owasp. Review via draft PR #1.
+Base: 7103822d162efb357b8f616c3c51a4f9cea6d2ec. Branch: fix/security-correctness-owasp. PR #1 closed without merging at the owner's request. Continue directly on this branch; validate push-triggered CI. No new pull requests.
 
 ## Scope and coordination
 The changes were developed in sequential specialist workstreams with a common integration branch. No independent subagents were launched. The scope is the original audit issues and initial OWASP 2021 category representation, not expansion to unrelated features.
