@@ -28,3 +28,7 @@ All tests below use disposable synthetic accounts, local fixtures and read-only 
 | 283 | Compare expected owner/role semantics against effective permissions for synthetic resources, including separate same-role users; inspect ownership metadata, not only HTTP success. No universal ownership oracle. |
 
 Next: verify this batch's CI, then continue A01 with remaining file exposure, path-specific and authorization checks where justified. These seven manual dispositions remain reviewable and never enter CWE_MODES. Do not advance to A02 yet.
+
+### Second batch — verified
+
+Code revision `afb4c993c1223e3b330ac04fc460ca287c016b02`: [CI 52387555420](https://github.com/PranavObliterates/WebVenom/actions/runs/52387555420), all six jobs passed; Python 3.12: 276 passed, 4 optional browser skips; dedicated Chromium: 14 passed, loopback-only namespace repeat: 4 passed. A01 now has 14/40 bounded candidate checks, 7 explicit manual dispositions, 19 not yet dispositioned. All 26 without candidate checks remain unsupported in automated reports. No complete-category claim. Next iteration: replace the second-batch test's exact historical registry count with a subset/monotonic assertion before adding further CWE candidates; then assess remaining A01 path and file exposure weaknesses. Review any overlapping updates before writing. This checkpoint-only commit uses [skip ci]; the exact tested implementation is the revision above.
