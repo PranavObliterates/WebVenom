@@ -179,6 +179,13 @@ def _collect_manifests(
         try:
             with open(path, encoding="utf-8") as handle:
                 for line_number, raw in enumerate(handle, 1):
+                    clean = raw.split("#", 1)[0].strip()
+                    if collect_findings and re.match(r"^(?:--trusted-host(?:[=\s]|$)|--(?:extra-)?index-url(?:=|\s+)http://)", clean, re.I):
+                        findings.append(Finding(VulnerabilityType.SUPPLY_CHAIN_FAILURE, Severity.MEDIUM,
+                            "(dependency manifest)", path, line_number, "insecure package source option",
+                            "The manifest permits an insecure package source or bypasses transport verification; review build trust.",
+                            "Use HTTPS package indexes with certificate verification and reviewed package provenance.",
+                            confidence="MEDIUM", rule_id="WV-SUPPLY-INDEX-001", cwe="CWE-1357", subtype="insecure-package-index"))
                     if collect_pinned:
                         clean = raw.split("#", 1)[0]
                         match = _EXACT_VERSION_BOUNDARY_RE.match(clean)
@@ -262,7 +269,8 @@ def _advisories_to_findings(
             source="SAST",
             status="confirmed",
             rule_id=f"PYSEC-OSV-{vuln_id}",
-            cwe="CWE-1104",
+            cwe="CWE-1395",
+            subtype="known-version-advisory",
         ))
     return out
 
@@ -393,7 +401,8 @@ def _finding(
         source="SAST",
         status="informational",
         rule_id="PYSEC-DEP-001" if vuln_type == VulnerabilityType.UNPINNED_DEPENDENCY else "PYSEC-DEP-002",
-        cwe="CWE-1104",
+        cwe="",
+        subtype="unpinned-dependency",
     )
 
 

@@ -19,6 +19,15 @@ def analyze_exceptional_conditions(tree, endpoint, file_path):
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)):
                 continue
             if isinstance(node, ast.ExceptHandler):
+                if len(node.body) == 1 and isinstance(node.body[0], ast.Pass):
+                    findings.append(Finding(
+                        VulnerabilityType.EXCEPTIONAL_CONDITION, Severity.MEDIUM, endpoint,
+                        file_path, node.lineno, "except: pass",
+                        "A security-named function silently discards an exception; verify that errors cannot bypass controls.",
+                        "Handle the failure explicitly, fail closed where appropriate, and record a safe event.",
+                        confidence="MEDIUM", rule_id="WV-EXC-002", cwe="CWE-390",
+                        subtype="swallowed-security-exception",
+                    ))
                 for statement in node.body:
                     if isinstance(statement, ast.Return) and isinstance(statement.value, ast.Constant) and statement.value.value is True:
                         findings.append(Finding(

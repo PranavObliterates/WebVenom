@@ -4,6 +4,8 @@ Category mappings are WebVenom primary risk classifications, not certification
 or exhaustive official CWE coverage. A category is never marked secure.
 Sources: https://owasp.org/Top10/2021/ and https://top10.owasp.org/2025/
 """
+from .owasp2025_cwes import CWE_CATEGORY, CWE_GROUPS, CWE_MODES
+
 EDITIONS = {
     "2021": ("Broken Access Control", "Cryptographic Failures", "Injection",
              "Insecure Design", "Security Misconfiguration", "Vulnerable and Outdated Components",
@@ -22,13 +24,11 @@ _CATEGORY_2025 = {
     "DEBUG_MODE": 2, "INSECURE_COOKIE": 2, "MISSING_SECURITY_HEADER": 2, "CORS_MISCONFIGURATION": 2,
     "DEPENDENCY_VULNERABILITY": 3, "UNPINNED_DEPENDENCY": 3, "SUPPLY_CHAIN_FAILURE": 3,
     "WEAK_CRYPTO": 4, "HARDCODED_SECRET": 7, "SENSITIVE_DATA_EXPOSURE": 1,
-    "SQL_INJECTION": 5, "COMMAND_INJECTION": 5, "XSS": 5, "SSTI": 5, "XML_INJECTION": 5,
+    "SQL_INJECTION": 5, "COMMAND_INJECTION": 5, "XSS": 5, "SSTI": 5, "XML_INJECTION": 2,
     "INSECURE_DESIGN": 6, "JWT_VULNERABILITY": 7, "AUTHENTICATION_FAILURE": 7,
     "INSECURE_DESERIALIZATION": 8, "DATA_INTEGRITY_FAILURE": 8,
     "SECURITY_LOGGING_FAILURE": 9, "EXCEPTIONAL_CONDITION": 10,
 }
-_CWE_2025 = {"CWE-209": 10, "CWE-636": 10, "CWE-798": 7, "CWE-259": 7,
-             "CWE-321": 4, "CWE-200": 1, "CWE-201": 1, "CWE-918": 1, "CWE-352": 1}
 _SUBTYPES = {
     "WV-SQL-CONSTRUCTION": "sql-construction", "WV-SQL-EXECUTION": "sql-execution",
     "WV-FLOW-SQL-001": "cross-file-sql-execution", "PYSEC-DAST-001": "reflected-canary",
@@ -51,8 +51,12 @@ _CAPABILITIES = (
     ("DEPENDENCY_VULNERABILITY", "manifest-pinning", "dependencies"),
     ("DEPENDENCY_VULNERABILITY", "known-advisory-lookup", "osv"),
     ("DEPENDENCY_VULNERABILITY", "installed-metadata-graph", "inventory"),
+    ("SUPPLY_CHAIN_FAILURE", "insecure-package-index", "dependencies"),
     ("DEPENDENCY_VULNERABILITY", "build-and-artifact-integrity", None),
     ("WEAK_CRYPTO", "weak-hash-patterns", "sast"),
+    ("WEAK_CRYPTO", "predictable-security-token", "sast"),
+    ("WEAK_CRYPTO", "explicit-ecb-mode", "sast"),
+    ("XML_INJECTION", "explicit-xml-entity-resolution", "sast"),
     ("WEAK_CRYPTO", "key-lifecycle-and-nonce-reuse", None),
     ("SQL_INJECTION", "sql-construction-and-execution", "sast"),
     ("SQL_INJECTION", "cross-file-sql", "project-flow"),
@@ -61,20 +65,25 @@ _CAPABILITIES = (
     ("XSS", "reflected-canary", "active"),
     ("XSS", "dom-html-sink-canary", "browser"),
     ("XSS", "stored-and-blind-xss", None),
-    ("XSS", "javascript-and-template-source-analysis", None),
+    ("XSS", "explicit-template-escape-bypass", "templates"),
+    ("XSS", "javascript-source-data-flow", None),
     ("COMMAND_INJECTION", "command-execution-patterns", "sast"),
     ("SSTI", "python-template-construction", "sast"),
     ("SQL_INJECTION", "nosql-ldap-xpath-injection", None),
     ("INSECURE_DESIGN", "rate-limit-disabled", "sast"),
     ("INSECURE_DESIGN", "business-logic-and-threat-model-review", None),
     ("JWT_VULNERABILITY", "jwt-verification-patterns", "sast"),
+    ("AUTHENTICATION_FAILURE", "certificate-validation-disabled", "sast"),
+    ("JWT_VULNERABILITY", "jwt-expiration-disabled", "sast"),
     ("JWT_VULNERABILITY", "session-identity-marker", "authorization"),
     ("JWT_VULNERABILITY", "password-recovery-and-mfa", None),
     ("INSECURE_DESERIALIZATION", "pickle-and-yaml-patterns", "sast"),
     ("INSECURE_DESERIALIZATION", "signature-and-update-integrity", None),
     ("SECURITY_LOGGING_FAILURE", "logging-disabled", "sast"),
+    ("SECURITY_LOGGING_FAILURE", "sensitive-request-logging", "sast"),
     ("SECURITY_LOGGING_FAILURE", "alert-delivery-and-monitoring-effectiveness", None),
     ("EXCEPTIONAL_CONDITION", "fail-open-authorization", "sast"),
+    ("EXCEPTIONAL_CONDITION", "swallowed-security-exception", "sast"),
     ("EXCEPTIONAL_CONDITION", "resource-exhaustion-and-state-recovery", None),
 )
 
@@ -88,7 +97,7 @@ def category_for(finding, edition=DEFAULT_EDITION):
         raise ValueError("Unsupported OWASP edition")
     if edition == "2021":
         return finding.vuln_type.owasp_category
-    number = _CWE_2025.get(finding.cwe, _CATEGORY_2025.get(finding.vuln_type.value))
+    number = CWE_CATEGORY.get(finding.cwe, _CATEGORY_2025.get(finding.vuln_type.value))
     return category_label(edition, number) if number else "Unmapped"
 
 
@@ -109,3 +118,41 @@ def coverage_matrix(result):
         rows.append({"category": category, "family": family, "subtype": subtype,
                      "mode": mode or "manual-or-future", "state": state})
     return rows
+
+
+def classification_basis(finding, edition):
+    if edition == "2025" and finding.cwe in CWE_CATEGORY:
+        return "published-cwe"
+    return "webvenom-family-mapping"
+
+
+def cwe_coverage(result):
+    """All published 2025 identifiers, separate from the subtype manifest."""
+    if result.owasp_edition != "2025":
+        return []
+    modes = set(result.scan_modes)
+    counts = {}
+    for finding in result.findings:
+        counts[finding.cwe] = counts.get(finding.cwe, 0) + 1
+    rows = []
+    for category, cwes in CWE_GROUPS.items():
+        for cwe in cwes:
+            available = CWE_MODES.get(cwe, ())
+            selected = sorted(modes.intersection(available))
+            state = ("unsupported" if not available else "skipped" if not selected
+                     else "attempted-incomplete" if result.incomplete else "attempted")
+            rows.append({"cwe": f"CWE-{cwe}", "category": category_label("2025", category),
+                         "state": state, "candidate_modes": list(available),
+                         "findings": counts.get(f"CWE-{cwe}", 0)})
+    return rows
+
+
+def cwe_coverage_summary(result):
+    rows = cwe_coverage(result)
+    summary = []
+    for category in sorted({row["category"] for row in rows}):
+        selected = [row for row in rows if row["category"] == category]
+        summary.append({"category": category, "listed": len(selected),
+                        "candidate_detector": sum(bool(row["candidate_modes"]) for row in selected),
+                        "unsupported": sum(row["state"] == "unsupported" for row in selected)})
+    return summary

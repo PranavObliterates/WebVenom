@@ -24,7 +24,7 @@ def analyze_design_logging(tree, endpoint, file_path):
                     and isinstance(target.slice, ast.Constant) else None
                 )
                 if name == "RATELIMIT_ENABLED" and isinstance(node.value, ast.Constant) and node.value.value is False:
-                    emit(node, VulnerabilityType.INSECURE_DESIGN, "WV-A04-001", "CWE-770",
+                    emit(node, VulnerabilityType.INSECURE_DESIGN, "WV-A04-001", "CWE-799",
                          "A rate-limiting configuration is explicitly disabled. Verify compensating controls and production applicability.",
                          "Enable a bounded rate limit or document and test equivalent upstream controls.")
         elif isinstance(node, ast.Call):
