@@ -178,13 +178,14 @@ def check_cookie_security(response_headers: Mapping, endpoint: str) -> List[Find
             ))
 
         if attrs.get("samesite") not in ("strict", "lax", "none") or (attrs.get("samesite") == "none" and "secure" not in attrs):
+            same_site_reason = "missing SameSite" if "samesite" not in attrs else "ineffective SameSite"
             findings.append(Finding(
                 vuln_type=VulnerabilityType.INSECURE_COOKIE,
                 severity=Severity.MEDIUM,
                 endpoint=endpoint,
                 file="HTTP response",
                 line=0,
-                code_snippet=f"Set-Cookie (missing or ineffective SameSite): {cookie_preview}",
+                code_snippet=f"Set-Cookie ({same_site_reason}): {cookie_preview}",
                 explanation="Cookie SameSite is absent, invalid, or None without Secure. Review browser handling and intended cross-site behavior.",
                 fix_recommendation="Set SameSite=Lax or SameSite=Strict for session cookies.",
                 fix_before='response.set_cookie("session", value)',

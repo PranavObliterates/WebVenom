@@ -73,3 +73,16 @@ def test_cli_real_scan_all_reports(tmp_path, monkeypatch, edition, category):
         assert value in html and value in pdf
     assert "SAST + DAST" not in pdf
     assert "Coverage and limitations" in pdf
+
+
+def test_samesite_missing_invalid_and_none_require_distinct_evidence():
+    for cookie, label in (
+        ("session=sample; Secure; HttpOnly", "missing SameSite"),
+        ("session=sample; Secure; HttpOnly; SameSite=invalid", "ineffective SameSite"),
+        ("session=sample; HttpOnly; SameSite=None", "ineffective SameSite"),
+    ):
+        findings = check_cookie_security({"Set-Cookie": cookie}, "/")
+        matches = [f for f in findings if f.rule_id == "WV-COOKIE-SAMESITE"]
+        assert len(matches) == 1
+        assert label in matches[0].code_snippet
+    assert not check_cookie_security({"Set-Cookie": "session=sample; Secure; HttpOnly; SameSite=None"}, "/")
