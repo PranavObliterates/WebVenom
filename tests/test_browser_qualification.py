@@ -114,3 +114,29 @@ def test_browser_decoded_resource_limit():
     assert result.incomplete
     assert any("Browser resource exceeded" in warning for warning in result.warnings)
     assert result.requests_attempted <= 5
+
+def test_discovered_query_reflection_and_baseline_control():
+    from urllib.parse import parse_qs
+
+    class Target(BaseHTTPRequestHandler):
+        def do_GET(self):
+            query = parse_qs(urlparse(self.path).query)
+            reflected = query.get("q", [""])[0]
+            # Static marker deliberately appears in the baseline, independent
+            # of requests, and must not qualify as a reflected input.
+            body = ("<html>pysecure-canary-9f31 " + reflected + "</html>").encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *args):
+            pass
+
+    with server(Target) as (_, url):
+        static = scan_remote_url(url, max_pages=1, max_depth=0, max_requests=3, delay=0.1, active=True)
+        assert not any(f.rule_id == "PYSEC-DAST-001" for f in static.findings)
+        dynamic = scan_remote_url(url + "/?q=seed", max_pages=1, max_depth=0, max_requests=3, delay=0.1, active=True)
+        assert any(f.rule_id == "PYSEC-DAST-001" and f.code_snippet == "Reflected query parameter: q" for f in dynamic.findings)
+        assert dynamic.requests_attempted == 2

@@ -33,6 +33,7 @@ def test_report_parity_and_long_snippet(tmp_path, monkeypatch):
     result = ScanResult("synthetic", [first, second], incomplete=True, scan_modes=["sast"])
     data = json.loads(generate_json_report(result))
     assert data["owasp_edition"] == "2025"
+    assert len(data["cwe_coverage"]) == 249
     assert data["findings"][0]["owasp_category"].startswith("A05:2025")
     assert {row["state"] for row in coverage_matrix(result)} == {"attempted-incomplete", "skipped", "unsupported"}
     html = generate_html_report(result)
@@ -40,12 +41,14 @@ def test_report_parity_and_long_snippet(tmp_path, monkeypatch):
     sarif = generate_sarif_report(result)["runs"][0]
     assert {item["ruleId"] for item in sarif["results"]} == {"WV-TEST-001", "WV-TEST-002"}
     assert sarif["properties"]["incomplete"]
+    assert len(sarif["properties"]["cweCoverage"]) == 249
+    assert "Published CWE catalogue" in html
     output = tmp_path / "large.pdf"
     save_pdf_report(result, str(output))
     pages = PdfReader(output).pages
     content = "\n".join(page.extract_text() or "" for page in pages)
     assert len(pages) > 3
-    for label in ("A05:2025", "WV-TEST-001", "WV-TEST-002", "context-candidate", "INCOMPLETE", "Coverage and limitations"):
+    for label in ("A05:2025", "WV-TEST-001", "WV-TEST-002", "context-candidate", "INCOMPLETE", "Coverage and limitations", "Published CWE catalogue"):
         assert label in content, label
     assert content.count("synthetic evidence line") == 250
     result.owasp_edition = "2021"

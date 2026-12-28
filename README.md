@@ -2,13 +2,13 @@
 
 [![Python 3.10+](https://img.shields.io/badge/python-3.10+-blue.svg)](https://www.python.org/downloads/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-[![OWASP Top 10](https://img.shields.io/badge/OWASP-Top%2010%20(2021)-orange.svg)](https://owasp.org/Top10/)
+[![OWASP Top 10](https://img.shields.io/badge/OWASP-Top%2010%20(2025)-orange.svg)](https://owasp.org/Top10/)
 
 **WebVenom** is a static (SAST) and bounded dynamic (DAST) security scanner for Python web applications built with **Flask, Django, and FastAPI**.
 
 It outputs ANSI color-coded terminal summaries, JSON, OASIS SARIF v2.1.0 reports for GitHub Code Scanning, self-contained HTML reports with severity filtering, and PDF audit reports with optional Google Gemini remediation summaries.
 
-WebVenom has selected checks mapped to each of the ten OWASP Top 10 (2021) categories. This is category representation, not exhaustive detection or compliance certification. A04 and A09 have initial checks for explicit rate-limit and logging disablement. In-process DAST runs benign baseline requests by default, and `scan-url` restricts crawling to `localhost` and private IP targets with strict request, depth, size, and rate limits.
+WebVenom supports OWASP Top 10:2025 by default and 2021 via --owasp-edition 2021. Selected detectors are mapped across all ten 2025 categories. The published 2025 CWE catalogue is tracked separately from detection capability. This is standards-aligned classification and bounded security testing, not exhaustive detection or compliance certification. A04 and A09 have initial checks for explicit rate-limit and logging disablement. In-process DAST runs benign baseline requests by default, and `scan-url` restricts crawling to `localhost` and private IP targets with strict request, depth, size, and rate limits.
 
 **Contents:** [OWASP Coverage](#owasp-coverage) · [Installation](#installation) · [Architecture](#architecture) · [Usage](#usage) · [Optional AI Remediation](#optional-ai-remediation) · [Remote DAST](#remote-dast) · [Tests & Evaluation](#tests--evaluation) · [Repository Layout](#repository-layout) · [License](#license)
 
@@ -347,7 +347,7 @@ Distributed under the MIT License. See [LICENSE](LICENSE) for details.
 
 ### Static source scan limitations
 
-`--static-only` parses Python source files or local directories without importing target code. It scans module and function bodies. Directory scans additionally trace bounded, explicit request-to-SQL flows across statically resolved local function calls; dynamic dispatch, unsupported control flow and complete cross-file coverage are not established. Runtime framework configuration checks require a trusted application and dynamic mode. A scan with skipped/invalid source files returns exit code 2. A clean report does not establish that an application is secure.
+`--static-only` parses Python source files, supported HTML/template files or local directories without importing target code. Template analysis covers explicit escape bypass patterns; JavaScript source data-flow analysis remains unsupported. It scans module and function bodies. Directory scans additionally trace bounded, explicit request-to-SQL flows across statically resolved local function calls; dynamic dispatch, unsupported control flow and complete cross-file coverage are not established. Runtime framework configuration checks require a trusted application and dynamic mode. A scan with skipped/invalid source files returns exit code 2. A clean report does not establish that an application is secure.
 
 ### Evidence qualification
 
@@ -362,3 +362,7 @@ Browser resources are fetched through a bounded private-origin GET/HEAD transpor
 ### Installed dependency inventory and remediation qualification
 
 Use `webvenom scan app.py --static-only --installed-dependencies /path/to/target/site-packages --json report.json` to read installed metadata and export version/dependency edges without importing packages. Add `--osv` only if network advisory lookup is desired. Conditional dependencies and ambiguous versions remain explicit; inventory does not prove runtime reachability or integrity. AI code suggestions are syntax-checked without execution, and malformed code is withheld. Passing syntax checks is not security or application-level verification.
+
+### OWASP taxonomy and reporting
+
+`webvenom scan app.py --static-only --owasp-edition 2025 --json report.json --html report.html --pdf report.pdf --sarif report.sarif` selects the current Web Top 10 classification. `--owasp-edition 2021` preserves legacy classification; other historical editions are not implemented. JSON and SARIF export the full published 2025 CWE catalogue and explicit per-CWE states; PDF/HTML expose those states and category totals. The official category pages enumerate 249 distinct IDs, while the introduction says 248; see `security_scanner/models/owasp2025_cwes.py` for the exact source and discrepancy. A selected or attempted detector is not proof that its whole CWE was tested. Reports do not grade an application secure, and AI suggestions are never presented as application-specific verified code fixes. Active remote reflection checks use bounded harmless markers on existing non-sensitive query parameters (or a fallback parameter); no forms are submitted. DOM observation covers selected HTML parsing sinks, not executable-script confirmation.

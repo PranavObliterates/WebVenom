@@ -3,7 +3,7 @@ import json
 from datetime import datetime
 from ..models.scan_result import ScanResult
 from .privacy import redacted_result
-from ..models.owasp import category_for, finding_subtype, coverage_matrix
+from ..models.owasp import category_for, finding_subtype, coverage_matrix, cwe_coverage, classification_basis
 from ..models.finding import Severity
 
 
@@ -32,6 +32,7 @@ def generate_json_report(result: ScanResult) -> str:
             "type": vuln_val,
             "subtype": finding_subtype(finding),
             "owasp_category": category_for(finding, result.owasp_edition),
+            "classification_basis": classification_basis(finding, result.owasp_edition),
             "severity": sev.value,
             "confidence": finding.confidence,
             "source": finding.source,
@@ -58,6 +59,7 @@ def generate_json_report(result: ScanResult) -> str:
         "owasp_edition": result.owasp_edition,
         "scan_modes": result.scan_modes,
         "coverage": coverage_matrix(result),
+        "cwe_coverage": cwe_coverage(result),
         "dependency_inventory": result.dependency_inventory,
         "routes_tested": result.routes_tested,
         "requests_attempted": result.requests_attempted,

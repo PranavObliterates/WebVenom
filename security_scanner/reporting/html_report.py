@@ -4,7 +4,7 @@ from datetime import datetime
 from typing import List, Optional
 from ..models.scan_result import ScanResult
 from .privacy import redacted_result
-from ..models.owasp import category_for, finding_subtype, coverage_matrix
+from ..models.owasp import category_for, finding_subtype, coverage_matrix, cwe_coverage, cwe_coverage_summary, classification_basis
 
 SEVERITY_COLORS = {
     "CRITICAL": "#dc3545",
@@ -376,7 +376,7 @@ def _build_html_parts(result: ScanResult) -> List[str]:
             f'\n                <span><strong>Status:</strong> {esc(finding.status)}</span>'
             f'\n                <span><strong>Confidence:</strong> {esc(finding.confidence)}</span>'
             f'\n                <span><strong>Subtype:</strong> {esc(finding_subtype(finding))}</span>'
-            f'\n                <span><strong>OWASP:</strong> {esc(category_for(finding, result.owasp_edition))}</span>'
+            f'\n                <span><strong>OWASP:</strong> {esc(category_for(finding, result.owasp_edition))} ({esc(classification_basis(finding, result.owasp_edition))})</span>'
             f'\n                <span><strong>CWE:</strong> {esc(finding.cwe or "n/a")}</span>'
             f'\n                <span><strong>Location:</strong> <code>{esc(finding.endpoint)}{line_str}</code> &rarr; <code>{esc(finding.file)}</code></span>'
             '\n            </div>'
@@ -418,6 +418,15 @@ def _build_html_parts(result: ScanResult) -> List[str]:
         + "".join(f"<li>{esc(row['category'])}: {esc(row['subtype'])} — {esc(row['state'])}</li>" for row in coverage_matrix(result))
         + "</ul></section>"
     )
+    if result.owasp_edition == "2025":
+        coverage_html += (
+            '<section class="notice notice-info"><h2>Published CWE catalogue</h2>'
+            '<p>Candidate detectors cover only specific patterns; unsupported does not mean not vulnerable.</p><ul>'
+            + "".join(f"<li>{esc(row['category'])}: {row['candidate_detector']} candidate-covered / {row['listed']} listed; {row['unsupported']} unsupported</li>" for row in cwe_coverage_summary(result))
+            + '</ul><details><summary>Individual CWE coverage states</summary><ul>'
+            + "".join(f"<li>{esc(row['cwe'])} — {esc(row['category'])}: {esc(row['state'])}; {row['findings']} finding(s)</li>" for row in cwe_coverage(result))
+            + "</ul></details></section>"
+        )
     mode_label = esc(", ".join(result.scan_modes) or "not recorded")
     completion = "Incomplete" if result.incomplete else "Finished within selected scope; not a security certification"
     app_escaped = esc(result.app_name)

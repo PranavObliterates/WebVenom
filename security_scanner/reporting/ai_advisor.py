@@ -234,8 +234,10 @@ Respond only with these four sections. No preamble or closing remarks.
             text = redact_text(_call_gemini(prompt, key, timeout=25))
             parsed = _parse_finding_sections(text)
             parsed["validation"] = qualify_remediation(parsed.get("fixed_code", ""))
-            if parsed["validation"] != "syntax-valid; not security-verified":
-                parsed["fixed_code"] = ""
+            if parsed["validation"] == "syntax-valid; not security-verified":
+                parsed["validation"] = "withheld: syntax valid, application-specific security not verified"
+            parsed["fixed_code"] = ""
+            parsed["owasp_context"] = f"Deterministic classification: {category_for(finding, owasp_edition)}; CWE: {cwe}."
             results[original_idx] = parsed
         except Exception as exc:
             results[original_idx] = _fallback_finding_analysis(finding, type(exc).__name__)
@@ -312,7 +314,7 @@ def _fallback_finding_analysis(finding: Finding, error: str = "") -> Dict[str, s
     loc = f"{finding.file}:{finding.line}" if finding.line > 0 else finding.file
     explanation = finding.explanation or f"Detected {finding.vuln_type.value} at {finding.endpoint}."
     detail = f"Location: {loc} (endpoint {finding.endpoint}). {explanation}"
-    fixed = finding.fix_after or finding.fix_recommendation or "Apply the scanner remediation guidance."
+    fixed = ""
     why = (
         finding.fix_recommendation
         or f"Mitigates {finding.vuln_type.value} at {finding.endpoint}."
@@ -327,6 +329,7 @@ def _fallback_finding_analysis(finding: Finding, error: str = "") -> Dict[str, s
     return {
         "technical_detail": detail,
         "fixed_code": fixed,
+        "validation": "withheld: application-specific security not verified",
         "why_fix_works": why,
         "owasp_context": " ".join(owasp_parts),
     }

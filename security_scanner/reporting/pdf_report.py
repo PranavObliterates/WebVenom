@@ -12,7 +12,7 @@ from typing import Optional, Any, Dict
 
 from ..models.scan_result import ScanResult
 from .privacy import redacted_result, redact_text
-from ..models.owasp import category_for, finding_subtype, coverage_matrix
+from ..models.owasp import category_for, finding_subtype, coverage_matrix, cwe_coverage_summary, cwe_coverage, classification_basis
 from ..models.finding import Severity
 
 
@@ -438,7 +438,7 @@ def _build_findings(
         header = (
             f"<b>#{display_num} &nbsp; [{_esc(f.severity.value)}] &nbsp; "
             f"{_esc(f.vuln_type.value)}</b>"
-            f"<font color='{sev_hex}'> &nbsp; {_esc(category_for(f, result.owasp_edition))}</font>"
+            f"<font color='{sev_hex}'> &nbsp; {_esc(category_for(f, result.owasp_edition))} ({_esc(classification_basis(f, result.owasp_edition))})</font>"
             f" &nbsp; <font size='8' color='#718096'>({_esc(f.source)})</font>"
         )
 
@@ -473,7 +473,7 @@ def _build_findings(
 
         if ai_data:
             append_story(Paragraph(
-                "<b>AI Security Analysis</b> "
+                "<b>Optional AI advisory (unverified)</b> "
                 "<font color='#4A5568' size='8'>(Gemini 2.5 Flash)</font>",
                 s.h3,
             ))
@@ -570,7 +570,7 @@ def save_pdf_report(
         The output filepath.
     """
     from .ai_advisor import (
-        generate_ai_security_summary,
+        _generate_fallback_summary,
         generate_per_finding_analysis,
         get_session_api_key,
     )
@@ -579,7 +579,8 @@ def save_pdf_report(
     key = get_session_api_key(api_key, prompt_if_missing=prompt_for_key)
     ai_active = bool(key)
 
-    ai_summary = generate_ai_security_summary(result, api_key=key)
+    # Factual posture and counts are deterministic even when AI advice is enabled.
+    ai_summary = _generate_fallback_summary(result)
     per_finding_ai: Dict[int, Dict[str, str]] = {}
     if ai_active:
         per_finding_ai = generate_per_finding_analysis(
@@ -601,12 +602,24 @@ def save_pdf_report(
     story: list = []
     story += _build_cover(result, s, ai_active)
     story += _build_severity_table(result, s)
-    story += _build_ai_summary(ai_summary, s, ai_active)
+    story += _build_ai_summary(ai_summary, s, False)
     story.append(rl["PageBreak"]())
     story.append(rl["Paragraph"]("Coverage and limitations", s.h1))
     story.append(rl["Paragraph"]("Attempted means the associated scanner path was selected, not that every vulnerability was tested or absent. Unsupported and skipped checks require separate verification.", s.body))
     for row in coverage_matrix(result):
         story.append(rl["Paragraph"](_esc(f"{row['category']} | {row['subtype']} | {row['state']}"), s.body_sm))
+    if result.owasp_edition == "2025":
+        story.append(rl["Paragraph"]("Published CWE catalogue", s.h1))
+        story.append(rl["Paragraph"]("A candidate detector covers only its implemented pattern, not the entire CWE. Uncovered weaknesses remain explicit.", s.body))
+        for row in cwe_coverage_summary(result):
+            story.append(rl["Paragraph"](_esc(f"{row['category']}: {row['candidate_detector']} candidate-covered / {row['listed']} listed; {row['unsupported']} unsupported"), s.body_sm))
+        rows = cwe_coverage(result)
+        for category in sorted({row["category"] for row in rows}):
+            story.append(rl["Paragraph"](_esc(category), s.h3))
+            for state in ("attempted", "attempted-incomplete", "skipped", "unsupported"):
+                ids = [row["cwe"] for row in rows if row["category"] == category and row["state"] == state]
+                if ids:
+                    story.append(rl["Paragraph"](_esc(f"{state}: {', '.join(ids)}"), s.body_sm))
     story.append(rl["PageBreak"]())
     story += _build_findings(result, per_finding_ai, s)
 

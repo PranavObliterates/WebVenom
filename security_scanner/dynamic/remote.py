@@ -6,11 +6,12 @@ import json
 import logging
 import os
 import socket
+import secrets
 import time
 from collections import deque
 from html.parser import HTMLParser
 from typing import TYPE_CHECKING, Dict, List, Optional, Set, Tuple
-from urllib.parse import urljoin, urlparse, urlunparse
+from urllib.parse import urljoin, urlparse, urlunparse, parse_qsl, urlencode
 
 from ..models.finding import Finding, Severity, VulnerabilityType
 from ..models.scan_result import ScanResult
@@ -448,13 +449,13 @@ def _request_limited(
     return None, warning, requests_used
 
 
-def _response_contains_canary(response: requests.Response) -> bool:
+def _response_contains_canary(response: requests.Response, marker: str = CANARY) -> bool:
     raw = response.content
     enc = (response.encoding or "").lower()
     if "utf-16" in enc or "utf-32" in enc:
-        return CANARY in raw.decode(enc, errors="replace")
+        return marker in raw.decode(enc, errors="replace")
     # Fast byte search skips requests.Response.text's pure-Python charset_normalizer scan
-    return _CANARY_BYTES in raw
+    return (_CANARY_BYTES if marker == CANARY else marker.encode("ascii")) in raw
 
 
 def scan_remote_url(
@@ -483,7 +484,7 @@ def scan_remote_url(
     started = time.monotonic()
     parsed_start = urlparse(target_url)
     origin = _validate_parsed_private_url(parsed_start)
-    root = urlunparse((parsed_start.scheme, parsed_start.netloc, parsed_start.path or "/", "", "", ""))
+    root = urlunparse((parsed_start.scheme, parsed_start.netloc, parsed_start.path or "/", parsed_start.params, parsed_start.query, ""))
 
     auth_config = _read_auth_config(auth_config_path)
     login_config = auth_config.get("login", {})
@@ -618,30 +619,47 @@ def scan_remote_url(
                             if len(queue) + len(visited) >= max_pages:
                                 break
 
-                if active and requests_made < max_requests:
-                    sep = "" if url.endswith(("?", "&")) else ("&" if "?" in url else "?")
-                    canary_url = url + sep + "pysecure_probe=" + CANARY
-                    canary_response, canary_warning, used = _request_limited(
-                        anonymous, canary_url, timeout, delay, last_request,
-                        max_requests - requests_made,
-                        base_origin=origin,
-                    )
-                    requests_made += used
-                    if canary_warning:
+                if active:
+                    parsed_page = urlparse(url)
+                    pairs = parse_qsl(parsed_page.query, keep_blank_values=True)
+                    # Existing query parameters only, excluding credential and action-like
+                    # parameters; no form submission or mutation requests.
+                    sensitive = ("password", "passwd", "token", "secret", "auth", "session",
+                                 "key", "csrf", "action", "delete", "logout", "redirect", "next")
+                    keys = list(dict.fromkeys(k for k, _ in pairs if not any(s in k.lower() for s in sensitive)))
+                    candidates = keys[:8] if pairs else ["pysecure_probe"]
+                    if len(keys) > 8:
                         result.incomplete = True
-                        result.warnings.append(f"{canary_url}: {canary_warning}")
-                    elif canary_response is not None and _response_contains_canary(canary_response):
-                        findings.append(_remote_finding(
-                            VulnerabilityType.XSS,
-                            Severity.MEDIUM,
-                            url,
-                            "PYSEC-DAST-001",
-                            "CWE-79",
-                            "A harmless unique canary was reflected in the HTML response. This is a potential output-encoding issue, not proof of executable script.",
-                            f"Reflected canary {CANARY}",
-                            "Contextually encode untrusted data and review the response context.",
-                            status="potential",
-                        ))
+                        result.warnings.append("Active parameter limit reached; additional query parameters were not probed.")
+                    for key in candidates:
+                        if requests_made >= max_requests:
+                            result.incomplete = True
+                            result.warnings.append("Active reflection checks stopped at the request budget.")
+                            break
+                        marker = CANARY if not pairs else "wv-canary-" + secrets.token_hex(8)
+                        # A pre-existing marker must not become reflection evidence.
+                        if _response_contains_canary(response, marker):
+                            continue
+                        changed = [(k, marker if k == key else v) for k, v in pairs] if pairs else [(key, marker)]
+                        canary_url = urlunparse(parsed_page._replace(query=urlencode(changed)))
+                        canary_response, canary_warning, used = _request_limited(
+                            anonymous, canary_url, timeout, delay, last_request,
+                            max_requests - requests_made, base_origin=origin,
+                        )
+                        requests_made += used
+                        if canary_warning:
+                            result.incomplete = True
+                            result.warnings.append(f"Active reflection check failed: {canary_warning}")
+                        elif (canary_response is not None and
+                              "html" in canary_response.headers.get("Content-Type", "").lower() and
+                              _response_contains_canary(canary_response, marker)):
+                            findings.append(_remote_finding(
+                                VulnerabilityType.XSS, Severity.MEDIUM, url, "PYSEC-DAST-001", "CWE-79",
+                                "A harmless marker absent from the baseline was reflected in an HTML response. This is potential output-encoding evidence, not executable XSS.",
+                                f"Reflected query parameter: {key}",
+                                "Contextually encode untrusted data and review the response context.",
+                                status="potential",
+                            ))
 
         result.routes_scanned = len(visited)
         result.forms_discovered = forms
@@ -828,20 +846,34 @@ def _run_browser_crawl(
                     const record = (value, sink) => {
                         if (String(value).includes(marker)) window.__pysecureSinkHits.push(sink);
                     };
-                    const descriptor = Object.getOwnPropertyDescriptor(Element.prototype, 'innerHTML');
-                    if (descriptor && descriptor.set) {
-                        Object.defineProperty(Element.prototype, 'innerHTML', {
-                            get: descriptor.get,
-                            set(value) { record(value, 'innerHTML'); return descriptor.set.call(this, value); }
-                        });
+                    for (const sink of ['innerHTML', 'outerHTML']) {
+                        const descriptor = Object.getOwnPropertyDescriptor(Element.prototype, sink);
+                        if (descriptor && descriptor.set && descriptor.configurable) {
+                            Object.defineProperty(Element.prototype, sink, {
+                                ...descriptor,
+                                set(value) { record(value, sink); return descriptor.set.call(this, value); }
+                            });
+                        }
                     }
+                    const fragment = Range.prototype.createContextualFragment;
+                    Range.prototype.createContextualFragment = function(value) {
+                        record(value, 'createContextualFragment');
+                        return fragment.call(this, value);
+                    };
+                    const parse = DOMParser.prototype.parseFromString;
+                    DOMParser.prototype.parseFromString = function(value, mime) {
+                        if (mime === 'text/html') record(value, 'DOMParser.parseFromString');
+                        return parse.call(this, value, mime);
+                    };
                     const adjacent = Element.prototype.insertAdjacentHTML;
                     Element.prototype.insertAdjacentHTML = function(position, value) {
                         record(value, 'insertAdjacentHTML');
                         return adjacent.call(this, position, value);
                     };
-                    const write = document.write.bind(document);
-                    document.write = (...values) => { values.forEach(value => record(value, 'document.write')); return write(...values); };
+                    for (const sink of ['write', 'writeln']) {
+                        const original = document[sink].bind(document);
+                        document[sink] = (...values) => { values.forEach(value => record(value, 'document.' + sink)); return original(...values); };
+                    }
                 })();"""
             )
 
