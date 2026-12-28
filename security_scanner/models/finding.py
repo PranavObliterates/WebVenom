@@ -82,3 +82,4 @@ class Finding:
     status: str = "potential"  # potential, confirmed, informational
     rule_id: str = ""
     cwe: str = ""
+    subtype: str = ""

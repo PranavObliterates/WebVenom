@@ -45,3 +45,10 @@ def test_unsupported_flow_disclosed(tmp_path):
     result = scan_source(str(tmp_path))
     assert result.incomplete
     assert any("Project flow analysis" in w for w in result.warnings)
+
+def test_html_escape_only_clears_text_context():
+    for template in ('<script>let q = "{q}"</script>', '<a href="{q}">link</a>', '<p data-x={q}>x</p>'):
+        code = 'import html\ndef view():\n    q = html.escape(request.args.get("q"))\n    return f' + repr(template)
+        assert any(f.vuln_type == VulnerabilityType.XSS for f in analyze_route("/", "app.py", code)), template
+    code = 'import html\ndef view():\n    q = html.escape(request.args.get("q"))\n    return f"<p>{q}</p>"'
+    assert not any(f.vuln_type == VulnerabilityType.XSS for f in analyze_route("/", "app.py", code))
