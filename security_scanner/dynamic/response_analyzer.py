@@ -79,16 +79,26 @@ def check_security_headers(response_headers: Mapping, endpoint: str) -> List[Fin
     Returns a list of findings for each missing recommended header.
     """
     findings: List[Finding] = []
-    lower_keys = None
-
+    normalized = {str(k).lower(): str(v).strip() for k, v in response_headers.items()}
     for header_name, header_lower, severity, explanation, snippet, fix_rec, fix_after in _RECOMMENDED_HEADER_SPECS:
-        # Fast path: exact Title-Case key lookup before lowercasing any keys
-        if header_name in response_headers:
+        value = normalized.get(header_lower, "")
+        if header_lower == "x-frame-options":
+            directive = re.search(r"(?:^|;)\s*frame-ancestors\s+([^;]+)", normalized.get("content-security-policy", ""), re.I)
+            if directive and directive.group(1).strip().lower() in ("'none'", "'self'"):
+                continue
+        effective = bool(value)
+        if header_lower == "x-content-type-options":
+            effective = value.lower() == "nosniff"
+        elif header_lower == "x-frame-options":
+            effective = value.upper() in ("DENY", "SAMEORIGIN")
+        elif header_lower == "strict-transport-security":
+            age = re.search(r"(?:^|;)\s*max-age\s*=\s*(\d+)\s*(?:;|$)", value, re.I)
+            effective = bool(age and age.group(1).strip("0"))
+        if effective:
             continue
-        if lower_keys is None:
-            lower_keys = {k.lower() if isinstance(k, str) else str(k).lower() for k in response_headers}
-        if header_lower in lower_keys:
-            continue
+        if value:
+            snippet = f"Ineffective header: {header_name}"
+            explanation = f"{header_name} is present but does not contain a recognized protective value."
 
         findings.append(Finding(
             vuln_type=VulnerabilityType.MISSING_SECURITY_HEADER,
@@ -226,7 +236,7 @@ def check_response_hardening(response_headers: Mapping, endpoint: str) -> List[F
             explanation="The response permits requests from every origin.",
             fix_recommendation="Allow only the documented trusted origins and never combine wildcard CORS with credentials.",
             source="DAST",
-            status="confirmed",
+            status="potential",
             rule_id="PYSEC-DAST-005",
             cwe="CWE-942",
         ))

@@ -415,7 +415,8 @@ def _build_findings(
         story.append(Spacer(1, 6))
 
     if not result.findings:
-        story.append(Paragraph("No vulnerabilities identified during this security scan.", s.body))
+        message = "Scan incomplete; no findings in analyzed inputs." if result.incomplete else "No vulnerabilities identified in the analyzed inputs."
+        story.append(Paragraph(message, s.body))
         return story
 
     sorted_findings = sorted(

@@ -26,26 +26,27 @@ SQL_KEYWORDS_PATTERN = re.compile(
 )
 
 
-def _make_finding(endpoint: str, file_path: str, line: int, code: str, variable: str) -> Finding:
+def _make_finding(endpoint: str, file_path: str, line: int, code: str, variable: str, *, execution: bool = False) -> Finding:
     return Finding(
         vuln_type=VulnerabilityType.SQL_INJECTION,
-        severity=Severity.CRITICAL,
+        severity=Severity.CRITICAL if execution else Severity.MEDIUM,
         endpoint=endpoint,
         file=file_path,
         line=line,
         code_snippet=code,
         explanation=(
-            f"Variable '{variable}' appears to come from user input and is "
-            f"interpolated directly into a SQL query string. An attacker can "
-            f"send input like `' OR '1'='1` to manipulate the query, "
-            f"potentially accessing or deleting all data."
+            f"Untrusted data from '{variable}' appears to reach a SQL execution argument."
+            if execution else
+            f"SQL-like string construction incorporates potentially untrusted data from '{variable}'. "
+            "No database execution is established at this location; review its consumers."
         ),
         fix_recommendation="Use parameterized queries instead of string interpolation.",
         fix_before=f'cursor.execute(f"SELECT ... WHERE col = {{{variable}}}")',
         fix_after=f'cursor.execute("SELECT ... WHERE col = %s", ({variable},))',
         reference="https://cheatsheetseries.owasp.org/cheatsheets/SQL_Injection_Prevention_Cheat_Sheet.html",
         source="SAST",
-        confidence="MEDIUM",
+        confidence="HIGH" if execution else "MEDIUM",
+        rule_id="WV-SQL-EXECUTION" if execution else "WV-SQL-CONSTRUCTION",
         cwe="CWE-89",
     )
 
@@ -162,6 +163,19 @@ def analyze_parsed(
                     continue
         elif tag == _TAG_CALL:
             fn = node.func
+            if isinstance(fn, ast.Attribute) and fn.attr in ("execute", "executemany", "executescript", "raw"):
+                receiver = extract_var_name(fn.value).rsplit(".", 1)[-1].lower()
+                sql_arg = node.args[0] if node.args else next(
+                    (kw.value for kw in node.keywords if kw.arg in ("sql", "query", "statement", "operation")), None
+                )
+                if sql_arg is not None and receiver in {"cursor", "cur", "conn", "connection", "db", "session", "engine", "objects"}:
+                    if tracker.is_tainted(sql_arg):
+                        findings.append(_make_finding(
+                            endpoint, file_path, node.lineno, parsed.get_line_text(node.lineno),
+                            extract_var_name(sql_arg) or "input", execution=True,
+                        ))
+                        i = end_idx
+                        continue
             if type(fn) is ast.Attribute and fn.attr == "format":
                 fmt_str = extract_const_str(fn.value, " ")
                 if fmt_str is not None and SQL_KEYWORDS_PATTERN.search(fmt_str):

@@ -197,17 +197,16 @@ Write a concise, technically accurate developer advisory in EXACTLY these four s
 Ground claims only in the vulnerability classification and evidence status above.
 
 ### Technical Detail
-In 3–5 sentences: explain precisely what makes this specific line of code vulnerable.
+In 3–5 sentences: explain typical vulnerabilities of this class, without claiming a specific source line is vulnerable.
 Explain the vulnerability class without inventing a code path.
 
 ### Corrected Implementation
-Provide a corrected Python code block that fixes the vulnerability while preserving
-the endpoint's intended behaviour. Use placeholder names and explicitly label the example unverified.
+Provide a generic Python illustration using placeholder names. Label it unverified and explain that application integration needs review.
 
 ### Why This Fix Works
 In 2–3 sentences: explain the security property the fix introduces (e.g., query
 parameterisation separates data from control flow) and why it closes this specific
-vulnerability class — not injection in general, but *this* instance.
+vulnerability class in general; do not claim a verified fix for this instance.
 
 ### OWASP & CWE Mapping
 State the OWASP Top 10 (2021) category, the CWE identifier(s), and the estimated

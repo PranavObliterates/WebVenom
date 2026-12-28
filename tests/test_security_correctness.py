@@ -68,3 +68,27 @@ def test_severity_display_filter_cannot_override_fail_on(tmp_path):
     with pytest.raises(SystemExit) as exc:
         main(["scan", str(target), "--static-only", "--severity", "CRITICAL", "--fail-on", "MEDIUM"])
     assert exc.value.code == 1
+
+def test_sql_construction_and_execution_are_separate_evidence():
+    construction = 'q = f"SELECT * FROM t WHERE name = {request.args.get(\'q\')}"'
+    candidates = analyze_route("/", "app.py", construction)
+    assert [(f.rule_id, f.severity.value) for f in candidates] == [("WV-SQL-CONSTRUCTION", "MEDIUM")]
+    source = construction + "\ncursor.execute(q)"
+    found = analyze_route("/", "app.py", source)
+    assert any(f.rule_id == "WV-SQL-EXECUTION" and f.severity.value == "CRITICAL" for f in found)
+    direct = analyze_route("/", "app.py", 'cursor.execute(request.args.get("query"))')
+    assert any(f.rule_id == "WV-SQL-EXECUTION" for f in direct)
+    assert not analyze_route("/", "app.py", 'cursor.execute("SELECT * FROM t WHERE x=?", (request.args.get("x"),))')
+
+
+def test_header_protection_requires_effective_value():
+    from security_scanner.dynamic.response_analyzer import check_security_headers
+    headers = {
+        "Content-Security-Policy": "default-src 'self'; frame-ancestors 'none'",
+        "X-Content-Type-Options": "invalid",
+        "Strict-Transport-Security": "max-age=0",
+    }
+    findings = check_security_headers(headers, "/")
+    assert {f.code_snippet for f in findings} == {
+        "Ineffective header: X-Content-Type-Options", "Ineffective header: Strict-Transport-Security",
+    }

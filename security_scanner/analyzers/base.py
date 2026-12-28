@@ -359,6 +359,8 @@ def _collect_ast_facts(
             elif ft is ast.Attribute:
                 attr = fn.attr
                 attr_l = attr.lower()
+                if attr in ("execute", "executemany", "executescript", "raw"):
+                    sink_mask |= _SINK_SQLI
                 if attr == "format":
                     fmt_str = extract_const_str(fn.value, " ")
                     if fmt_str is not None:

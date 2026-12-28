@@ -348,3 +348,7 @@ Distributed under the MIT License. See [LICENSE](LICENSE) for details.
 ### Static source scan limitations
 
 `--static-only` parses Python source files or local directories without importing target code. It scans module and function bodies, but does not yet resolve cross-file calls or prove data flow across modules. Runtime framework configuration checks require a trusted application and dynamic mode. A scan with skipped/invalid source files returns exit code 2. A clean report does not establish that an application is secure.
+
+### Evidence qualification
+
+SQL-like construction is a medium-severity review candidate; tainted inputs to recognized SQL execution APIs receive a separate critical potential finding. Receiver resolution remains heuristic. No finding is a guarantee of exploitability.

@@ -75,7 +75,8 @@ query = f"SELECT * FROM users WHERE id = {user_id}"
         findings = analyzer.analyze()
         assert len(findings) >= 1
         f = findings[0]
-        assert f.severity.value == "CRITICAL"
+        assert f.severity.value == "MEDIUM"
+        assert f.rule_id == "WV-SQL-CONSTRUCTION"
         assert f.endpoint == "/user"
         assert f.explanation != ""
         assert f.fix_recommendation != ""
