@@ -8,6 +8,7 @@ from ..analyzers import analyze_route
 from ..analyzers.a06_vulnerable_components import audit_dependencies
 from ..models.scan_result import ScanResult
 from .scanner import _deduplicate
+from .project_flow import analyze_project_flow
 
 _SKIP_DIRS = {".git", ".venv", "venv", "__pycache__", "node_modules", "site-packages", "dist-packages", "build", "dist"}
 _MAX_SOURCE_BYTES = 2 * 1024 * 1024
@@ -23,6 +24,7 @@ def scan_source(target, *, dependency_root="", osv_lookup=False):
     if not path.exists() or path.is_symlink():
         raise ValueError("Static scan requires an existing non-symlink Python file or directory.")
     result = ScanResult(app_name=str(path))
+    project_sources = {}
 
     def walk_error(exc):
         result.incomplete = True
@@ -51,9 +53,17 @@ def scan_source(target, *, dependency_root="", osv_lookup=False):
                 raise ValueError("source exceeds inspection limit")
             result.findings.extend(analyze_route("(source)", str(file), source))
             result.files_scanned += 1
+            if path.is_dir():
+                project_sources[str(file)] = source
         except (OSError, UnicodeError, SyntaxError, ValueError, RecursionError) as exc:
             result.incomplete = True
             result.warnings.append(f"Source skipped: {file}: {type(exc).__name__}")
+    if project_sources:
+        flow_findings, exhausted = analyze_project_flow(path, project_sources)
+        result.findings.extend(flow_findings)
+        if exhausted:
+            result.incomplete = True
+            result.warnings.append("Project flow analysis reached its bounded step limit.")
     if not result.files_scanned:
         result.incomplete = True
         result.warnings.append("No Python files were successfully analyzed.")
