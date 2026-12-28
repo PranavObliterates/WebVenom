@@ -44,3 +44,28 @@ def test_ai_prompt_metadata_is_validated(monkeypatch):
     ai_advisor.generate_per_finding_analysis(result.findings, result.app_name, api_key="synthetic-key")
     assert len(prompts) == 2
     assert all(secret not in prompt and "app.py" not in prompt for prompt in prompts)
+
+def test_pdf_text_redacts_synthetic_secret(tmp_path, monkeypatch):
+    from pypdf import PdfReader
+    from security_scanner.reporting.pdf_report import save_pdf_report
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    secret, result = sample()
+    output = tmp_path / "report.pdf"
+    save_pdf_report(result, str(output))
+    text = "\n".join(page.extract_text() or "" for page in PdfReader(output).pages)
+    assert secret not in text
+    assert "[REDACTED]" in text
+
+
+def test_ai_suggestion_is_parse_only_and_invalid_code_is_withheld(monkeypatch, tmp_path):
+    marker = tmp_path / "not-executed"
+    code = f"from pathlib import Path\nPath({str(marker)!r}).touch()"
+    assert ai_advisor.qualify_remediation(code) == "syntax-valid; not security-verified"
+    assert not marker.exists()
+    _, result = sample()
+    def fake(prompt, key, timeout=30):
+        return "### Technical Detail\nGeneric note\n### Corrected Implementation\n```python\ndef broken(\n```"
+    monkeypatch.setattr(ai_advisor, "_call_gemini", fake)
+    result = ai_advisor.generate_per_finding_analysis(result.findings, result.app_name, api_key="synthetic-key")
+    assert result[0]["validation"] == "withheld: invalid Python syntax"
+    assert not result[0]["fixed_code"]

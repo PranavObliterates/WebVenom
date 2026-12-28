@@ -358,3 +358,7 @@ Lockfile versions from Pipfile.lock, poetry.lock and uv.lock participate in opt-
 ### Browser and identity qualification
 
 Browser resources are fetched through a bounded private-origin GET/HEAD transport; redirects, POST and WebSockets are blocked. Decoded resources above 1 MiB are discarded. Browser authentication cookies are a read-only snapshot (server cookie updates are not replayed). The CI qualification uses loopback servers and repeats the browser checks in a network namespace with no default route. This is not a general production sandbox. An optional `login.identity` object (`path`, `marker`, optional `status`) checks that a declared marker appears in the authenticated response but not in a separate anonymous session; both requests count toward the budget. Authorization remains a potential finding even with marker evidence.
+
+### Installed dependency inventory and remediation qualification
+
+Use `webvenom scan app.py --static-only --installed-dependencies /path/to/target/site-packages --json report.json` to read installed metadata and export version/dependency edges without importing packages. Add `--osv` only if network advisory lookup is desired. Conditional dependencies and ambiguous versions remain explicit; inventory does not prove runtime reachability or integrity. AI code suggestions are syntax-checked without execution, and malformed code is withheld. Passing syntax checks is not security or application-level verification.

@@ -17,6 +17,7 @@ class ScanResult:
     requests_attempted: int = 0
     files_scanned: int = 0
     incomplete: bool = False
+    dependency_inventory: dict = field(default_factory=dict)
 
     @property
     def critical_count(self) -> int:

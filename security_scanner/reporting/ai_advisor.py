@@ -4,6 +4,8 @@ Produces detailed, code-specific remediation guidance based on the actual
 vulnerable code snippets captured by the scanner. API keys are session-only
 and never persisted to disk, environment variables, or configuration files.
 """
+import ast
+import textwrap
 import os
 import re
 import sys
@@ -228,11 +230,28 @@ Respond only with these four sections. No preamble or closing remarks.
 
         try:
             text = redact_text(_call_gemini(prompt, key, timeout=25))
-            results[original_idx] = _parse_finding_sections(text)
+            parsed = _parse_finding_sections(text)
+            parsed["validation"] = qualify_remediation(parsed.get("fixed_code", ""))
+            if parsed["validation"] != "syntax-valid; not security-verified":
+                parsed["fixed_code"] = ""
+            results[original_idx] = parsed
         except Exception as exc:
             results[original_idx] = _fallback_finding_analysis(finding, type(exc).__name__)
 
     return results
+
+
+def qualify_remediation(code: str) -> str:
+    """Only parse a bounded suggestion; never execute AI-generated code."""
+    if not code.strip():
+        return "no code supplied"
+    if len(code) > 32768:
+        return "withheld: code exceeds inspection limit"
+    try:
+        ast.parse(textwrap.dedent(code))
+    except (SyntaxError, ValueError, RecursionError):
+        return "withheld: invalid Python syntax"
+    return "syntax-valid; not security-verified"
 
 
 def _parse_finding_sections(text: str) -> Dict[str, str]:

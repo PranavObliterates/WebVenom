@@ -327,6 +327,10 @@ def main(argv=None):
         help="Audit dependency manifests for unpinned requirements.",
     )
     scan_parser.add_argument(
+        "--installed-dependencies", metavar="DIR",
+        help="Read an explicit target environment site-packages metadata directory without importing packages.",
+    )
+    scan_parser.add_argument(
         "--osv",
         action="store_true",
         help="Query OSV.dev for known advisories affecting pinned dependencies (network required).",
@@ -448,8 +452,8 @@ def main(argv=None):
         logging.getLogger("security_scanner").setLevel(logging.DEBUG)
 
     if args.command == "scan":
-        if args.osv and not args.dependencies:
-            parser.error("--osv requires --dependencies.")
+        if args.osv and not (args.dependencies or args.installed_dependencies):
+            parser.error("--osv requires --dependencies or --installed-dependencies.")
         if args.active_dast and args.static_only:
             parser.error("--active-dast cannot be used with --static-only.")
         dep_file_part, _ = _split_target_spec(args.target)
@@ -473,6 +477,13 @@ def main(argv=None):
                     app, dynamic=True, active_dast=args.active_dast,
                     dependency_root=dep_root, osv_lookup=args.osv,
                 )
+            if args.installed_dependencies:
+                from security_scanner.analyzers.installed_inventory import audit_installed_inventory
+                inventory, findings, warnings = audit_installed_inventory(args.installed_dependencies, osv_lookup=args.osv)
+                result.dependency_inventory = inventory
+                result.findings.extend(findings)
+                result.warnings.extend(warnings)
+                result.incomplete |= bool(warnings)
         except Exception as e:
             if args.debug:
                 logger.exception("Scan failed")

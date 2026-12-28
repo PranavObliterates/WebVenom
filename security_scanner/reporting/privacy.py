@@ -68,7 +68,7 @@ def redact_text(text: str, known_values: Iterable[str] = ()) -> str:
 def redacted_result(result, known_values: Iterable[str] = ()):
     """Return an export-safe copy with consistent masking across text fields."""
     values = set(known_values)
-    metadata = [result.app_name, result.warnings, result.forms_discovered]
+    metadata = [result.app_name, result.warnings, result.forms_discovered, result.dependency_inventory]
     for finding in result.findings:
         metadata.extend(getattr(finding, field.name) for field in fields(finding)
                         if isinstance(getattr(finding, field.name), str))
@@ -91,7 +91,7 @@ def redacted_result(result, known_values: Iterable[str] = ()):
 
     return replace(
         result, app_name=clean(result.app_name), warnings=clean(result.warnings),
-        forms_discovered=clean(result.forms_discovered),
+        forms_discovered=clean(result.forms_discovered), dependency_inventory=clean(result.dependency_inventory),
         findings=[replace(finding, **{
             field.name: clean(getattr(finding, field.name)) for field in fields(finding)
             if isinstance(getattr(finding, field.name), str)

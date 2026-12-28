@@ -44,6 +44,7 @@ dependencies = [
     "markupsafe>=2.0",
     "reportlab>=4.0.0",
     "requests>=2.28.0",
+    "packaging>=23.0",
     "google-genai>=0.1.0",
     "tomli>=2.0.0; python_version < '3.11'",
 ]
@@ -54,6 +55,7 @@ browser = [
 ]
 dev = [
     "pytest>=7.0",
+    "pypdf>=5.0",
     "coverage>=7.0",
     "django>=4.2",
     "fastapi>=0.100",
