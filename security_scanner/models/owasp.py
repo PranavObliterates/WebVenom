@@ -43,6 +43,10 @@ _CAPABILITIES = (
     ("BROKEN_ACCESS_CONTROL", "path-traversal", "sast"),
     ("BROKEN_ACCESS_CONTROL", "open-redirect", "sast"),
     ("BROKEN_ACCESS_CONTROL", "anonymous-content-access", "authorization"),
+    ("BROKEN_ACCESS_CONTROL", "critical-file-other-permissions", "sast"),
+    ("BROKEN_ACCESS_CONTROL", "sensitive-file-public-directory", "sast"),
+    ("BROKEN_ACCESS_CONTROL", "standard-directory-listing-handler", "sast"),
+    ("BROKEN_ACCESS_CONTROL", "non-atomic-tempfile-name", "sast"),
     ("BROKEN_ACCESS_CONTROL", "multi-role-object-authorization", None),
     ("SSRF", "python-http-url-taint", "sast"),
     ("SSRF", "blind-and-second-order-ssrf", None),
@@ -103,6 +107,10 @@ _CAPABILITIES = (
 # not merely with the broad finding family.
 _CAPABILITY_CWE = {
     "path-traversal": "CWE-22", "open-redirect": "CWE-601",
+    "critical-file-other-permissions": "CWE-732",
+    "sensitive-file-public-directory": "CWE-219",
+    "standard-directory-listing-handler": "CWE-548",
+    "non-atomic-tempfile-name": "CWE-377",
     "anonymous-content-access": "CWE-862", "python-http-url-taint": "CWE-918",
     "framework-debug-and-config": "CWE-489", "cookie-httponly": "CWE-1004",
     "cookie-secure": "CWE-614", "cookie-samesite": "CWE-1275",
