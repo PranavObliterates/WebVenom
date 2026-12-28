@@ -16,7 +16,7 @@ except ImportError:  # pragma: no cover - Python <3.11 fallback
 
 from ..models.finding import Finding, Severity, VulnerabilityType
 
-MANIFEST_NAMES = ("requirements.txt", "requirements-dev.txt", "Pipfile", "pyproject.toml")
+MANIFEST_NAMES = ("requirements.txt", "requirements-dev.txt", "Pipfile", "pyproject.toml", "Pipfile.lock", "poetry.lock", "uv.lock")
 _IGNORED_DIRS = frozenset({".git", ".venv", "venv", "__pycache__", "node_modules"})
 
 _EXACT_VERSION_BOUNDARY_RE = re.compile(
@@ -45,8 +45,9 @@ def _walk_manifests(root: str):
         dirs[:] = [d for d in dirs if d not in _IGNORED_DIRS]
         file_set = set(files)
         for manifest in MANIFEST_NAMES:
-            if manifest in file_set:
-                yield manifest, os.path.join(current, manifest)
+            candidate = os.path.join(current, manifest)
+            if manifest in file_set and not os.path.islink(candidate) and os.path.isfile(candidate):
+                yield manifest, candidate
 
 
 def _extract_pipfile_entry(stripped: str) -> Tuple[str, str, bool]:
@@ -90,12 +91,34 @@ def _collect_manifests(
     packages: List[Tuple[str, str, str, int]] = []
 
     for manifest, path in _walk_manifests(root):
+        if manifest in ("Pipfile.lock", "poetry.lock", "uv.lock"):
+            if not collect_pinned:
+                continue
+            try:
+                with open(path, "rb") as handle:
+                    data = json.load(handle) if manifest == "Pipfile.lock" else tomllib.load(handle)
+                if manifest == "Pipfile.lock":
+                    entries = [
+                        (name, spec.get("version", "").removeprefix("=="))
+                        for group in ("default", "develop")
+                        for name, spec in data.get(group, {}).items() if isinstance(spec, dict)
+                        and isinstance(spec.get("version"), str) and spec["version"].startswith("==")
+                    ]
+                else:
+                    entries = [(pkg.get("name"), pkg.get("version")) for pkg in data.get("package", [])
+                               if isinstance(pkg, dict)]
+                for name, version in entries:
+                    if isinstance(name, str) and isinstance(version, str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.+-]*", version):
+                        packages.append((name, version, path, 0))
+            except (OSError, ValueError, TypeError, AttributeError):
+                continue
+            continue
         if manifest == "pyproject.toml":
             try:
                 dependencies = _read_pyproject(path).get("project", {}).get("dependencies") or []
             except (OSError, ValueError, ImportError):
                 continue
-            for line_number, spec in enumerate(dependencies, 1):
+            for spec in dependencies:
                 if not isinstance(spec, str):
                     continue
                 name, version = _exact_requirement(spec)
@@ -105,8 +128,8 @@ def _collect_manifests(
                 elif name and collect_findings:
                     findings.append(_finding(
                         path,
-                        line_number,
-                        spec,
+                        0,
+                        name,
                         f"Dependency '{name}' is not pinned to an exact version.",
                         "Pin production dependencies to exact versions and update them through a reviewed process.",
                         VulnerabilityType.UNPINNED_DEPENDENCY,
@@ -136,7 +159,7 @@ def _collect_manifests(
                             findings.append(_finding(
                                 path,
                                 line_number,
-                                raw.strip(),
+                                pkg_name,
                                 f"Dependency '{pkg_name}' is not pinned to an exact version.",
                                 "Pin production dependencies to exact versions and update them through a reviewed process.",
                                 VulnerabilityType.UNPINNED_DEPENDENCY,
@@ -159,7 +182,7 @@ def _collect_manifests(
                             findings.append(_finding(
                                 path,
                                 line_number,
-                                raw.strip(),
+                                name,
                                 f"Dependency '{name}' is not pinned to a reproducible version.",
                                 "Pin production dependencies and update them through a reviewed dependency process.",
                                 VulnerabilityType.UNPINNED_DEPENDENCY,

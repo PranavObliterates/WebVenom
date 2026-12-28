@@ -92,3 +92,9 @@ def test_header_protection_requires_effective_value():
     assert {f.code_snippet for f in findings} == {
         "Ineffective header: X-Content-Type-Options", "Ineffective header: Strict-Transport-Security",
     }
+
+def test_lockfile_packages_are_collected_without_installation(tmp_path):
+    from security_scanner.analyzers.a06_vulnerable_components import _pinned_requirements
+    (tmp_path / "uv.lock").write_text('[[package]]\nname = "demo-package"\nversion = "1.2.3"\n', encoding="utf-8")
+    assert any(name == "demo-package" and version == "1.2.3" and line == 0
+               for name, version, _, line in _pinned_requirements(str(tmp_path)))

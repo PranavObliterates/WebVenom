@@ -305,10 +305,16 @@ def _auth_session(
         try:
             if response.status_code >= 400:
                 raise ValueError(f"Authentication request returned HTTP {response.status_code}.")
-            if _read_bounded_bytes(response, MAX_BODY_BYTES) is None:
+            login_body = _read_bounded_bytes(response, MAX_BODY_BYTES)
+            if login_body is None:
                 raise ValueError("Authentication response exceeded the 1 MB inspection limit.")
+            marker = login.get("success_marker")
+            if marker is not None:
+                if not isinstance(marker, str) or not marker or marker.encode("utf-8") not in login_body:
+                    raise ValueError("Configured login success marker was not observed.")
         finally:
             response.close()
+        session.webvenom_login_marker_observed = bool(login.get("success_marker"))
         return session
     except Exception:
         session.close()
@@ -654,6 +660,8 @@ def _run_authorization_checks(
         result.warnings.append("Authorization rules configured but no authenticated login workflow was provided.")
         return 0
 
+    if not getattr(authenticated, "webvenom_login_marker_observed", False):
+        result.warnings.append("Login success marker not configured; authorization results are potential only.")
     owns_anon = anonymous is None
     if anonymous is None:
         anonymous = _get_requests().Session()
@@ -693,6 +701,11 @@ def _run_authorization_checks(
                 continue
             if (anon_response.status_code not in blocked and anon_response.status_code in expected
                     and auth_response.status_code in expected):
+                marker = rule.get("protected_marker")
+                if marker is not None and (not isinstance(marker, str) or not marker):
+                    raise ValueError("Authorization protected_marker must be a nonempty string.")
+                if marker and (marker.encode("utf-8") not in anon_response.content or marker.encode("utf-8") not in auth_response.content):
+                    continue
                 findings.append(_remote_finding(
                     VulnerabilityType.BROKEN_ACCESS_CONTROL,
                     Severity.HIGH,

@@ -352,3 +352,5 @@ Distributed under the MIT License. See [LICENSE](LICENSE) for details.
 ### Evidence qualification
 
 SQL-like construction is a medium-severity review candidate; tainted inputs to recognized SQL execution APIs receive a separate critical potential finding. Receiver resolution remains heuristic. No finding is a guarantee of exploitability.
+
+Lockfile versions from Pipfile.lock, poetry.lock and uv.lock participate in opt-in OSV lookup; this does not establish the installed environment or dependency reachability. Authorization rules can specify a login `success_marker` and a `protected_marker` in both response bodies; results remain potential. No independent identity proof is implied. Browser mode should run inside an isolated, egress-restricted environment; Chromium routing is not an operating-system security boundary.
