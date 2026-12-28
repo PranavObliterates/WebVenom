@@ -11,6 +11,7 @@ import xml.sax.saxutils
 from typing import Optional, Any, Dict
 
 from ..models.scan_result import ScanResult
+from .privacy import redacted_result, redact_text
 from ..models.finding import Severity
 
 
@@ -566,6 +567,7 @@ def save_pdf_report(
         get_session_api_key,
     )
 
+    result = redacted_result(result)
     key = get_session_api_key(api_key, prompt_if_missing=prompt_for_key)
     ai_active = bool(key)
 
@@ -576,6 +578,8 @@ def save_pdf_report(
             result.findings, result.app_name, api_key=key
         )
 
+    ai_summary = {k: redact_text(v) for k, v in ai_summary.items()}
+    per_finding_ai = {i: {k: redact_text(v) for k, v in entry.items()} for i, entry in per_finding_ai.items()}
     rl = _get_rl()
     s = _Styles()
 

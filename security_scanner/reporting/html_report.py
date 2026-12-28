@@ -3,6 +3,7 @@ import html as _html_stdlib
 from datetime import datetime
 from typing import List, Optional
 from ..models.scan_result import ScanResult
+from .privacy import redacted_result
 
 SEVERITY_COLORS = {
     "CRITICAL": "#dc3545",
@@ -301,6 +302,7 @@ def _escape(text: Optional[str]) -> str:
 
 
 def _build_html_parts(result: ScanResult) -> List[str]:
+    result = redacted_result(result)
     """Build HTML report fragments in a single pass over findings.
 
     Using pure-ASCII template literals keeps PEP 393 strings in compact 1-byte

@@ -5,12 +5,14 @@ vulnerable code snippets captured by the scanner. API keys are session-only
 and never persisted to disk, environment variables, or configuration files.
 """
 import os
+import re
 import sys
 import json
 from collections import Counter
 from typing import Optional, Dict, List
 from ..models.scan_result import ScanResult
 from ..models.finding import Finding, Severity
+from .privacy import redact_text
 
 _SEV_SORT = {
     Severity.CRITICAL: 0,
@@ -97,6 +99,13 @@ def _strip_code_fences(text: str) -> str:
 # HIGH-LEVEL SUMMARY  (executive + risk + roadmap)
 # ─────────────────────────────────────────────────────────────────────────────
 
+def _safe_metadata(finding: Finding):
+    cwe = finding.cwe if re.fullmatch(r"CWE-[0-9]{1,6}", finding.cwe or "") else "unspecified"
+    status = finding.status if finding.status in ("potential", "confirmed", "informational") else "unspecified"
+    source = finding.source if finding.source in ("SAST", "DAST") else "unspecified"
+    return cwe, status, source
+
+
 def generate_ai_security_summary(result: ScanResult, api_key: Optional[str] = None) -> Dict[str, str]:
     """Generate a high-level AI security assessment: executive summary,
     attack-surface analysis, and prioritised remediation roadmap.
@@ -111,9 +120,10 @@ def generate_ai_security_summary(result: ScanResult, api_key: Optional[str] = No
     # Build a tightly structured finding digest (capped at 30 findings)
     finding_lines = []
     for i, f in enumerate(result.findings[:30], 1):
+        cwe, status, _ = _safe_metadata(f)
         finding_lines.append(
             f"{i}. [{f.severity.value}] {f.vuln_type.value}  "
-            f"OWASP: {f.vuln_type.owasp_category}; CWE: {f.cwe}; status: {f.status}"
+            f"OWASP: {f.vuln_type.owasp_category}; CWE: {cwe}; status: {status}"
         )
     finding_digest = "\n\n".join(finding_lines) or "No vulnerabilities found."
 
@@ -146,7 +156,7 @@ these three headings.
 """
 
     try:
-        text = _call_gemini(prompt, key)
+        text = redact_text(_call_gemini(prompt, key))
         return _parse_ai_sections(text, result)
     except Exception as exc:
         return _generate_fallback_summary(result, error_msg=type(exc).__name__)
@@ -183,14 +193,15 @@ def generate_per_finding_analysis(
     ][:max_findings]
 
     for original_idx, finding in targets:
+        cwe, status, source = _safe_metadata(finding)
         prompt = f"""You are a senior application security engineer writing a security advisory for a developer.
 
 VULNERABILITY CLASS: {finding.vuln_type.value}  ({finding.vuln_type.owasp_category})
 SEVERITY: {finding.severity.value}
-DETECTION METHOD: {finding.source}
+DETECTION METHOD: {source}
 
-CWE: {finding.cwe}
-STATUS: {finding.status}
+CWE: {cwe}
+STATUS: {status}
 No source code, endpoint, or credential data is transmitted. Give generic examples only; do not claim a verified fix.
 
 Write a concise, technically accurate developer advisory in EXACTLY these four sections.
@@ -216,7 +227,7 @@ Respond only with these four sections. No preamble or closing remarks.
 """
 
         try:
-            text = _call_gemini(prompt, key, timeout=25)
+            text = redact_text(_call_gemini(prompt, key, timeout=25))
             results[original_idx] = _parse_finding_sections(text)
         except Exception as exc:
             results[original_idx] = _fallback_finding_analysis(finding, type(exc).__name__)

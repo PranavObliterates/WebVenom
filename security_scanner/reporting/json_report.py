@@ -2,11 +2,13 @@
 import json
 from datetime import datetime
 from ..models.scan_result import ScanResult
+from .privacy import redacted_result
 from ..models.finding import Severity
 
 
 def generate_json_report(result: ScanResult) -> str:
     """Convert scan results to a JSON string."""
+    result = redacted_result(result)
     findings_list = []
     append_finding = findings_list.append
     critical = high = medium = low = info = 0

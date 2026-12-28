@@ -5,6 +5,7 @@ Standard format consumed by GitHub Code Scanning, GitLab SAST, VS Code, and CI/C
 import json
 from typing import Dict, Any
 from ..models.scan_result import ScanResult
+from .privacy import redacted_result
 from ..models.finding import Severity
 
 SARIF_SCHEMA = "https://raw.githubusercontent.com/oasis-tcs/sarif-spec/master/Schemata/sarif-schema-2.1.0.json"
@@ -28,6 +29,7 @@ _IGNORED_FILES = frozenset((
 
 def generate_sarif_report(result: ScanResult) -> Dict[str, Any]:
     """Generate a SARIF v2.1.0 report dictionary from ScanResult."""
+    result = redacted_result(result)
     rules_dict: Dict[str, Dict[str, Any]] = {}
     results = []
     append_result = results.append

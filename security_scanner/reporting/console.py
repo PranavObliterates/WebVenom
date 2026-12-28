@@ -1,6 +1,7 @@
 """Console (terminal) report output — sorted by severity, concise but detailed."""
 from collections import Counter
 from ..models.scan_result import ScanResult
+from .privacy import redacted_result
 from ..models.finding import Severity
 
 # Severity sort order (most critical first)
@@ -42,6 +43,7 @@ def _safe_print(text: str) -> None:
 
 def print_report(result: ScanResult) -> None:
     """Print a sorted, concise but detailed security report to the console."""
+    result = redacted_result(result)
     line = "=" * 62
 
     header_lines = [
