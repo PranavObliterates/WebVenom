@@ -176,14 +176,10 @@ def generate_per_finding_analysis(
     max_findings: int = 20,
     owasp_edition: str = DEFAULT_EDITION,
 ) -> Dict[int, Dict[str, str]]:
-    """For each finding, ask Gemini to produce a detailed, code-specific analysis.
+    """Request generic, unverified advisory text; withhold generated code.
 
-    Returns a dict keyed by finding index (0-based) with:
-        - 'technical_detail': precise explanation of the vulnerability in the
-          detected code — not generic advice
-        - 'fixed_code': a corrected version of the detected snippet
-        - 'why_fix_works': why the specific fix closes this vulnerability class
-        - 'owasp_context': OWASP Top 10 (2021) chapter and CWE mapping
+    Only bounded classification metadata is sent. The selected OWASP edition
+    and evidence status remain deterministic, including on provider failure.
     """
     key = get_session_api_key(api_key, prompt_if_missing=False)
     if not key:
@@ -240,7 +236,7 @@ Respond only with these four sections. No preamble or closing remarks.
             parsed["owasp_context"] = f"Deterministic classification: {category_for(finding, owasp_edition)}; CWE: {cwe}."
             results[original_idx] = parsed
         except Exception as exc:
-            results[original_idx] = _fallback_finding_analysis(finding, type(exc).__name__)
+            results[original_idx] = _fallback_finding_analysis(finding, type(exc).__name__, owasp_edition=owasp_edition)
 
     return results
 
@@ -309,7 +305,7 @@ def _parse_finding_sections(text: str) -> Dict[str, str]:
     return sections
 
 
-def _fallback_finding_analysis(finding: Finding, error: str = "") -> Dict[str, str]:
+def _fallback_finding_analysis(finding: Finding, error: str = "", *, owasp_edition: str = DEFAULT_EDITION) -> Dict[str, str]:
     """Deterministic fallback grounded in the finding fields when Gemini is unavailable."""
     loc = f"{finding.file}:{finding.line}" if finding.line > 0 else finding.file
     explanation = finding.explanation or f"Detected {finding.vuln_type.value} at {finding.endpoint}."
@@ -319,7 +315,7 @@ def _fallback_finding_analysis(finding: Finding, error: str = "") -> Dict[str, s
         finding.fix_recommendation
         or f"Mitigates {finding.vuln_type.value} at {finding.endpoint}."
     )
-    owasp_parts = [f"OWASP classification: {category_for(finding)} (default edition)."]
+    owasp_parts = [f"OWASP classification: {category_for(finding, owasp_edition)}."]
     if finding.cwe:
         owasp_parts.append(f"CWE: {finding.cwe}.")
     if finding.reference:

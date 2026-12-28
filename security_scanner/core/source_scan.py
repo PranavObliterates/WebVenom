@@ -25,13 +25,11 @@ def scan_source(target, *, dependency_root="", osv_lookup=False):
         path = module.with_suffix(".py") if module.with_suffix(".py").is_file() else module
     if not path.exists() or path.is_symlink():
         raise ValueError("Static scan requires an existing non-symlink Python file or directory.")
-    result = ScanResult(app_name=str(path), scan_modes=['sast'] if path.is_dir() or path.suffix.lower() == ".py" else [])
-    if path.is_dir():
-        result.scan_modes.append('project-flow')
+    result = ScanResult(app_name=str(path))
     if dependency_root:
         result.scan_modes.append('dependencies')
-    if osv_lookup:
-        result.scan_modes.append('osv')
+        if osv_lookup:
+            result.scan_modes.append('osv')
     project_sources = {}
 
     def walk_error(exc):
@@ -56,6 +54,9 @@ def scan_source(target, *, dependency_root="", osv_lookup=False):
             if not file.is_file() or file.stat().st_size > _MAX_SOURCE_BYTES:
                 raise ValueError("source is not a regular bounded file")
             is_python = file.suffix.lower() == ".py"
+            mode = "sast" if is_python else "templates"
+            if mode not in result.scan_modes:
+                result.scan_modes.append(mode)
             with (tokenize.open(file) if is_python else open(file, encoding="utf-8")) as handle:
                 source = handle.read(_MAX_SOURCE_BYTES + 1)
             if len(source) > _MAX_SOURCE_BYTES:
@@ -65,14 +66,13 @@ def scan_source(target, *, dependency_root="", osv_lookup=False):
                 if path.is_dir():
                     project_sources[str(file)] = source
             else:
-                if "templates" not in result.scan_modes:
-                    result.scan_modes.append("templates")
                 result.findings.extend(analyze_template(source, file))
             result.files_scanned += 1
         except (OSError, UnicodeError, SyntaxError, ValueError, RecursionError) as exc:
             result.incomplete = True
             result.warnings.append(f"Source skipped: {file}: {type(exc).__name__}")
     if project_sources:
+        result.scan_modes.append("project-flow")
         flow_findings, exhausted = analyze_project_flow(path, project_sources)
         result.findings.extend(flow_findings)
         if exhausted:

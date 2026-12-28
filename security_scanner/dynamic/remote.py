@@ -661,6 +661,9 @@ def scan_remote_url(
                                 status="potential",
                             ))
 
+        if queue and requests_made >= max_requests:
+            result.incomplete = True
+            result.warnings.append("Crawl stopped at the request budget with queued pages remaining.")
         result.routes_scanned = len(visited)
         result.forms_discovered = forms
 
@@ -839,9 +842,10 @@ def _run_browser_crawl(
                 if cookies:
                     context.add_cookies(cookies)
 
+            marker = "wv-browser-" + secrets.token_hex(16)
             page.add_init_script(
                 """(() => {
-                    const marker = 'pysecure-canary-9f31';
+                    const marker = __WV_MARKER__;
                     window.__pysecureSinkHits = [];
                     const record = (value, sink) => {
                         if (String(value).includes(marker)) window.__pysecureSinkHits.push(sink);
@@ -874,7 +878,7 @@ def _run_browser_crawl(
                         const original = document[sink].bind(document);
                         document[sink] = (...values) => { values.forEach(value => record(value, 'document.' + sink)); return original(...values); };
                     }
-                })();"""
+                })();""".replace("__WV_MARKER__", json.dumps(marker))
             )
 
             def restrict_route(route) -> None:
@@ -914,7 +918,9 @@ def _run_browser_crawl(
                             route.fulfill(status=response.status_code, headers=safe_headers, body=body)
                     else:
                         route.abort()
-                except Exception:
+                except Exception as exc:
+                    result.incomplete = True
+                    result.warnings.append(f"Browser transport failed: {type(exc).__name__}")
                     route.abort()
 
             context.route("**/*", restrict_route)
@@ -923,7 +929,7 @@ def _run_browser_crawl(
                 result.warnings.append("Browser scan skipped: WebSocket scope enforcement unavailable.")
                 return 0
             context.route_web_socket("**/*", lambda ws: ws.close())
-            root_probe = root + ("&" if "?" in root else "?") + "pysecure_browser=" + CANARY
+            root_probe = root + ("&" if "?" in root else "?") + "pysecure_browser=" + marker
             page.goto(root_probe, wait_until="domcontentloaded", timeout=int(timeout * 1000))
             visited.add(urlunparse((*urlparse(root)[:4], "", "")))
             seen_forms = {
@@ -943,7 +949,7 @@ def _run_browser_crawl(
                 if not safe_link or page_url in visited:
                     continue
                 try:
-                    probe_url = safe_link + ("&" if "?" in safe_link else "?") + "pysecure_browser=" + CANARY
+                    probe_url = safe_link + ("&" if "?" in safe_link else "?") + "pysecure_browser=" + marker
                     page.goto(probe_url, wait_until="domcontentloaded", timeout=int(timeout * 1000))
                     visited.add(page_url)
                     _collect_browser_forms(page, safe_link, result, seen_forms)

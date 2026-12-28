@@ -108,7 +108,8 @@ def generate_sarif_report(result: ScanResult) -> Dict[str, Any]:
                 },
                 "results": results,
                 "properties": {"owaspEdition": result.owasp_edition, "scanModes": result.scan_modes,
-                               "incomplete": result.incomplete, "coverage": coverage_matrix(result), "cweCoverage": cwe_coverage(result)},
+                               "incomplete": result.incomplete, "coverage": coverage_matrix(result), "cweCoverage": cwe_coverage(result),
+                               "warnings": result.warnings},
             }
         ],
     }

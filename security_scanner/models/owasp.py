@@ -47,7 +47,10 @@ _CAPABILITIES = (
     ("SSRF", "python-http-url-taint", "sast"),
     ("SSRF", "blind-and-second-order-ssrf", None),
     ("DEBUG_MODE", "framework-debug-and-config", "framework-config"),
-    ("INSECURE_COOKIE", "cookie-and-header-hardening", "dast"),
+    ("INSECURE_COOKIE", "cookie-httponly", "dast"),
+    ("INSECURE_COOKIE", "cookie-secure", "dast"),
+    ("INSECURE_COOKIE", "cookie-samesite", "dast"),
+    ("MISSING_SECURITY_HEADER", "response-header-hardening", "dast"),
     ("DEPENDENCY_VULNERABILITY", "manifest-pinning", "dependencies"),
     ("DEPENDENCY_VULNERABILITY", "known-advisory-lookup", "osv"),
     ("DEPENDENCY_VULNERABILITY", "installed-metadata-graph", "inventory"),
@@ -74,6 +77,12 @@ _CAPABILITIES = (
     ("INSECURE_DESIGN", "rate-limit-disabled", "sast"),
     ("INSECURE_DESIGN", "business-logic-and-threat-model-review", None),
     ("JWT_VULNERABILITY", "jwt-verification-patterns", "sast"),
+    ("HARDCODED_SECRET", "hardcoded-credentials", "sast"),
+    ("CSRF_MISSING", "framework-csrf-configuration", "framework-config"),
+    ("CORS_MISCONFIGURATION", "framework-cors-configuration", "framework-config"),
+    ("CORS_MISCONFIGURATION", "wildcard-cors", "dast"),
+    ("SENSITIVE_DATA_EXPOSURE", "server-header-disclosure", "dast"),
+    ("SENSITIVE_DATA_EXPOSURE", "http-error-observation", "dast"),
     ("AUTHENTICATION_FAILURE", "certificate-validation-disabled", "sast"),
     ("JWT_VULNERABILITY", "jwt-expiration-disabled", "sast"),
     ("JWT_VULNERABILITY", "session-identity-marker", "authorization"),
@@ -88,6 +97,32 @@ _CAPABILITIES = (
     ("EXCEPTIONAL_CONDITION", "swallowed-security-exception", "sast"),
     ("EXCEPTIONAL_CONDITION", "resource-exhaustion-and-state-recovery", None),
 )
+
+
+# Align capability labels with the precise CWE emitted by the detector,
+# not merely with the broad finding family.
+_CAPABILITY_CWE = {
+    "path-traversal": "CWE-22", "open-redirect": "CWE-601",
+    "anonymous-content-access": "CWE-862", "python-http-url-taint": "CWE-918",
+    "framework-debug-and-config": "CWE-489", "cookie-httponly": "CWE-1004",
+    "cookie-secure": "CWE-614", "cookie-samesite": "CWE-1275",
+    "response-header-hardening": "CWE-693", "known-advisory-lookup": "CWE-1395",
+    "insecure-package-index": "CWE-1357", "weak-hash-patterns": "CWE-327",
+    "predictable-security-token": "CWE-338", "explicit-ecb-mode": "CWE-327",
+    "explicit-xml-entity-resolution": "CWE-611", "sql-construction-and-execution": "CWE-89",
+    "cross-file-sql": "CWE-89", "server-html-construction": "CWE-79",
+    "reflected-canary": "CWE-79", "discovered-query-parameter-reflection": "CWE-79",
+    "dom-html-sink-canary": "CWE-79", "explicit-template-escape-bypass": "CWE-79",
+    "command-execution-patterns": "CWE-78", "python-template-construction": "CWE-1336",
+    "rate-limit-disabled": "CWE-799", "jwt-verification-patterns": "CWE-347",
+    "hardcoded-credentials": "CWE-798", "framework-csrf-configuration": "CWE-352",
+    "framework-cors-configuration": "CWE-942", "wildcard-cors": "CWE-942",
+    "server-header-disclosure": "CWE-200", "http-error-observation": "CWE-209",
+    "certificate-validation-disabled": "CWE-295", "jwt-expiration-disabled": "CWE-613",
+    "pickle-and-yaml-patterns": "CWE-502", "additional-unsafe-deserialization": "CWE-502",
+    "logging-disabled": "CWE-778", "sensitive-request-logging": "CWE-532",
+    "fail-open-authorization": "CWE-636", "swallowed-security-exception": "CWE-390",
+}
 
 
 def category_label(edition, number):
@@ -112,12 +147,13 @@ def coverage_matrix(result):
     modes = set(result.scan_modes)
     rows = []
     for family, subtype, mode in _CAPABILITIES:
-        prototype = Finding(VulnerabilityType[family], Severity.INFO, "", "", 0, "", "", "")
+        cwe = _CAPABILITY_CWE.get(subtype, "")
+        prototype = Finding(VulnerabilityType[family], Severity.INFO, "", "", 0, "", "", "", cwe=cwe)
         category = category_for(prototype, result.owasp_edition)
         # Incomplete scans cannot prove execution for each individual rule.
         state = ("unsupported" if mode is None else "skipped" if mode not in modes
                  else "attempted-incomplete" if result.incomplete else "attempted")
-        rows.append({"category": category, "family": family, "subtype": subtype,
+        rows.append({"category": category, "family": family, "subtype": subtype, "cwe": cwe,
                      "mode": mode or "manual-or-future", "state": state})
     return rows
 

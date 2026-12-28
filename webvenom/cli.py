@@ -504,6 +504,7 @@ def main(argv=None):
         if isinstance(ignore_rules, list):
             ignore_rules = ",".join(ignore_rules)
 
+        pre_filter_count = len(result.findings)
         if ignore_rules:
             ignore_set = {x.strip().upper() for x in ignore_rules.split(",") if x.strip()}
             result.findings = [
@@ -520,6 +521,8 @@ def main(argv=None):
             min_sev = SEVERITY_ORDER.get(str(severity_filter).upper(), 0)
             result.findings = [f for f in result.findings if SEVERITY_ORDER.get(f.severity.value, 0) >= min_sev]
 
+        if len(result.findings) != pre_filter_count:
+            result.warnings.append(f"Report filters excluded {pre_filter_count - len(result.findings)} finding(s); displayed counts are not the unfiltered scan total.")
         _resolve("print_report")(result)
         _emit_optional_reports(result, args, print_sarif_msg=True, prompt_for_pdf_key=False)
 

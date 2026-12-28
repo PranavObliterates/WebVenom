@@ -24,6 +24,7 @@ CWE_CATEGORY = {f"CWE-{cwe}": category for category, cwes in CWE_GROUPS.items() 
 # Explicit narrow candidate detectors, not comprehensive coverage of each CWE.
 CWE_MODES = {
     22: ("sast",), 601: ("sast",), 352: ("framework-config",), 862: ("authorization",),
+    200: ("dast",), 209: ("dast",),
     918: ("sast",), 1275: ("dast",), 489: ("framework-config",), 614: ("dast",),
     942: ("framework-config", "dast"), 1004: ("dast",), 611: ("sast",),
     1357: ("dependencies",), 1395: ("osv",), 327: ("sast",), 338: ("sast",),

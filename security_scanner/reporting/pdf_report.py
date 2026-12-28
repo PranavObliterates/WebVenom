@@ -312,7 +312,7 @@ def _build_cover(result: ScanResult, s: _Styles, ai_active: bool) -> list:
         ],
         [
             Paragraph(
-                f"<b>Analysis Mode:</b> {'Gemini 2.5 Flash' if ai_active else 'Deterministic Rule Engine'}",
+                f"<b>Analysis Mode:</b> {'Deterministic + optional AI advice' if ai_active else 'Deterministic Rule Engine'}",
                 s.body,
             ),
             Paragraph("<b>Scanner:</b> WebVenom", s.body),
@@ -552,10 +552,8 @@ def save_pdf_report(
 ) -> str:
     """Generate and save a professional PDF security audit report.
 
-    With a Gemini API key the report includes:
-      - Grounded executive summary and attack-surface analysis (whole scan)
-      - Per-finding AI analysis with a corrected code implementation,
-        explanation of why the fix works, and OWASP/CWE mapping
+    Executive posture and classification are deterministic. A Gemini API key
+    enables optional generic advisory text, not verified code remediation.
 
     Without a key all sections fall back to deterministic rules-based content
     derived directly from the scanner's findings.

@@ -113,6 +113,8 @@ def check_security_headers(response_headers: Mapping, endpoint: str) -> List[Fin
             fix_after=fix_after,
             source="DAST",
             cwe="CWE-693",
+            rule_id="WV-HEADER-" + header_name.upper(),
+            subtype="response-header-hardening",
         ))
     return findings
 
@@ -129,11 +131,8 @@ def check_cookie_security(response_headers: Mapping, endpoint: str) -> List[Find
     findings: List[Finding] = []
     for set_cookie in cookies:
         parts = set_cookie.split(";")
-        attrs = {
-            part.strip().split("=", 1)[0].lower()
-            for part in parts[1:]
-            if part.strip()
-        }
+        attrs = {part.strip().partition("=")[0].lower(): part.strip().partition("=")[2].strip().lower()
+                 for part in parts[1:] if part.strip()}
         cookie_name = parts[0].split("=", 1)[0].strip()
         cookie_preview = f"{cookie_name}=[REDACTED]"
 
@@ -155,6 +154,7 @@ def check_cookie_security(response_headers: Mapping, endpoint: str) -> List[Find
                 fix_after='response.set_cookie("session", value, httponly=True)',
                 source="DAST",
                 cwe="CWE-1004",
+                rule_id="WV-COOKIE-HTTPONLY", subtype="cookie-httponly",
             ))
 
         if "secure" not in attrs:
@@ -174,22 +174,24 @@ def check_cookie_security(response_headers: Mapping, endpoint: str) -> List[Find
                 fix_after='response.set_cookie("session", value, secure=True)',
                 source="DAST",
                 cwe="CWE-614",
+                rule_id="WV-COOKIE-SECURE", subtype="cookie-secure",
             ))
 
-        if "samesite" not in attrs:
+        if attrs.get("samesite") not in ("strict", "lax", "none") or (attrs.get("samesite") == "none" and "secure" not in attrs):
             findings.append(Finding(
                 vuln_type=VulnerabilityType.INSECURE_COOKIE,
                 severity=Severity.MEDIUM,
                 endpoint=endpoint,
                 file="HTTP response",
                 line=0,
-                code_snippet=f"Set-Cookie (missing SameSite): {cookie_preview}",
-                explanation="Cookie is missing SameSite, allowing cross-site requests to carry the cookie.",
+                code_snippet=f"Set-Cookie (missing or ineffective SameSite): {cookie_preview}",
+                explanation="Cookie SameSite is absent, invalid, or None without Secure. Review browser handling and intended cross-site behavior.",
                 fix_recommendation="Set SameSite=Lax or SameSite=Strict for session cookies.",
                 fix_before='response.set_cookie("session", value)',
                 fix_after='response.set_cookie("session", value, samesite="Lax")',
                 source="DAST",
                 cwe="CWE-1275",
+                rule_id="WV-COOKIE-SAMESITE", subtype="cookie-samesite",
             ))
 
     return findings
