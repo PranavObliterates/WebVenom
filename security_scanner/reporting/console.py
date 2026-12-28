@@ -63,7 +63,10 @@ def print_report(result: ScanResult) -> None:
             header_lines.append(f"  [!] {warning}")
 
     if not result.findings:
-        header_lines.append(f"\n  {BOLD}[OK]{RESET} No security issues found!")
+        if result.incomplete:
+            header_lines.append("\n  [!] Scan incomplete; no findings in analyzed inputs.")
+        else:
+            header_lines.append(f"\n  {BOLD}[OK]{RESET} No security issues found!")
         header_lines.append(line)
         _safe_print("\n".join(header_lines))
         return

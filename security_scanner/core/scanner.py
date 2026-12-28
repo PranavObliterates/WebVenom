@@ -12,7 +12,7 @@ from .route_discovery import (
 )
 from ..analyzers import analyze_route
 from ..analyzers.a05_security_misconfiguration import check_flask_config, check_django_config, check_fastapi_config
-from ..dynamic.payload_tester import _safe_path, run_dast_tests, run_django_dast_tests, run_fastapi_dast_tests
+from ..dynamic.payload_tester import _safe_path, _baseline_error, _run_canary
 from ..dynamic.response_analyzer import (
     check_security_headers,
     check_cookie_security,
@@ -61,20 +61,28 @@ def _run_passive_response_checks(
     *,
     is_django: bool = False,
     debug_enabled: bool = False,
+    active: bool = False,
 ) -> None:
-    """Inspect headers, cookies, and hardening on the first reachable GET-capable route."""
+    """Inspect each GET-capable route once, reusing the baseline response."""
     candidate_routes = [r for r in routes if not r.methods or "GET" in r.methods]
     for route in candidate_routes:
         try:
             clean_path = _safe_path(route.path)
+            result.requests_attempted += 1
             response = client.get(clean_path)
+            if response.status_code >= 500:
+                result.findings.append(_baseline_error(route.path, response.status_code, ""))
             headers = _extract_response_headers(response, is_django=is_django)
             result.findings.extend(check_security_headers(headers, route.path))
             result.findings.extend(check_cookie_security(headers, route.path))
             result.findings.extend(check_response_hardening(headers, route.path))
             result.routes_tested += 1
+            if active and "GET" in route.methods:
+                result.requests_attempted += 1
+                result.findings.extend(_run_canary(client, route.path, safe_path=clean_path, warnings=result.warnings))
         except Exception as exc:
-            result.warnings.append(f"DAST response check skipped for {route.path}: {exc}")
+            result.warnings.append(f"DAST response check skipped for {route.path}: {type(exc).__name__}")
+            result.incomplete = True
             if debug_enabled:
                 logger.debug("DAST response check skipped for %s", route.path, exc_info=True)
             continue
@@ -142,13 +150,21 @@ def scan_app(
     for route in routes:
         src = route.source_code
         if not src:
+            if not _is_third_party_path(route.file_path):
+                result.warnings.append(f"Source unavailable for {route.path}")
+                result.incomplete = True
             continue
         fp = route.file_path
         if _is_third_party_path(fp):
             continue
 
         route_started = time.perf_counter() if debug_enabled else 0.0
-        route_findings = analyze_route(route.path, fp or "unknown", src)
+        try:
+            route_findings = analyze_route(route.path, fp or "unknown", src)
+        except (SyntaxError, ValueError, RecursionError) as exc:
+            result.warnings.append(f"Source skipped for {route.path}: {type(exc).__name__}")
+            result.incomplete = True
+            continue
         for finding in route_findings:
             if finding.line > 0:
                 finding.line = finding.line + route.source_start_line - 1 if route.source_start_line else 0
@@ -173,33 +189,37 @@ def scan_app(
         dast_started = time.perf_counter() if debug_enabled else 0.0
         try:
             if detected_framework == "flask":
-                findings_extend(run_dast_tests(app, routes, active=active_dast))
+
                 _run_passive_response_checks(
-                    app.test_client(), routes, result, is_django=False, debug_enabled=debug_enabled
+                    app.test_client(), routes, result, is_django=False, debug_enabled=debug_enabled, active=active_dast
                 )
 
             elif detected_framework == "django":
-                findings_extend(run_django_dast_tests(routes, active=active_dast))
+
                 from django.test import Client as DjangoClient
                 _run_passive_response_checks(
-                    DjangoClient(), routes, result, is_django=True, debug_enabled=debug_enabled
+                    DjangoClient(), routes, result, is_django=True, debug_enabled=debug_enabled, active=active_dast
                 )
 
             elif detected_framework == "fastapi":
-                findings_extend(run_fastapi_dast_tests(app, routes, active=active_dast))
+
                 try:
                     from fastapi.testclient import TestClient
                     with TestClient(app) as client:
                         _run_passive_response_checks(
-                            client, routes, result, is_django=False, debug_enabled=debug_enabled
+                            client, routes, result, is_django=False, debug_enabled=debug_enabled, active=active_dast
                         )
                 except (ImportError, RuntimeError, TypeError) as exc:
-                    result.warnings.append(f"FastAPI DAST unavailable: {exc}")
+                    result.warnings.append(f"FastAPI DAST unavailable: {type(exc).__name__}")
+                    result.incomplete = True
 
         except (ImportError, RuntimeError, TypeError, ValueError) as exc:
-            result.warnings.append(f"DAST checks incomplete: {exc}")
+            result.warnings.append(f"DAST checks incomplete: {type(exc).__name__}")
+            result.incomplete = True
             if debug_enabled:
                 logger.debug("DAST checks incomplete", exc_info=True)
+        if any(w.startswith("DAST canary") for w in result.warnings):
+            result.incomplete = True
         if debug_enabled:
             logger.debug("Completed DAST checks in %.3fs", time.perf_counter() - dast_started)
 

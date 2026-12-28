@@ -51,6 +51,7 @@ def generate_json_report(result: ScanResult) -> str:
         "files_scanned": result.files_scanned,
         "incomplete": result.incomplete,
         "routes_tested": result.routes_tested,
+        "requests_attempted": result.requests_attempted,
         "warnings": result.warnings,
         "forms_discovered": result.forms_discovered,
         "browser_pages_tested": result.browser_pages_tested,

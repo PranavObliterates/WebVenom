@@ -29,7 +29,7 @@ def _make_signature_disabled_finding(endpoint: str, file_path: str, line: int, c
         endpoint=endpoint,
         file=file_path,
         line=line,
-        code_snippet=code,
+        code_snippet="JWT operation (source arguments omitted)",
         explanation=(
             "JWT signature verification is explicitly disabled (verify=False or "
             "options={'verify_signature': False}). Any attacker can forge arbitrary "
@@ -51,7 +51,7 @@ def _make_none_algorithm_finding(endpoint: str, file_path: str, line: int, code:
         endpoint=endpoint,
         file=file_path,
         line=line,
-        code_snippet=code,
+        code_snippet="JWT operation (source arguments omitted)",
         explanation=(
             "JWT decoding explicitly permits the 'none' algorithm. An attacker can construct "
             "an unsigned token with algorithm 'none' that the server will accept as authentic."
@@ -76,11 +76,11 @@ def _make_hardcoded_secret_finding(
         line=line,
         code_snippet="JWT call with hardcoded key [REDACTED]",
         explanation=(
-            f"Hardcoded secret string ([REDACTED]) is used for JWT signing or verification. "
-            f"An attacker with access to the source code can forge valid JWT authentication tokens."
+            "Hardcoded secret string ([REDACTED]) is used for JWT signing or verification. "
+            "An attacker with access to the source code can forge valid JWT authentication tokens."
         ),
         fix_recommendation="Retrieve JWT secret keys from environment variables.",
-        fix_before=f'jwt.encode(payload, "[REDACTED]", algorithm="HS256")',
+        fix_before='jwt.encode(payload, "[REDACTED]", algorithm="HS256")',
         fix_after='import os\nsecret_key = os.environ.get("JWT_SECRET_KEY")\njwt.encode(payload, secret_key, algorithm="HS256")',
         reference="https://cheatsheetseries.owasp.org/cheatsheets/JSON_Web_Token_for_Java_Cheat_Sheet.html",
         source="SAST",

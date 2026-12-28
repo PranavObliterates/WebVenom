@@ -60,7 +60,7 @@ def _baseline_error(path: str, status_code: int, body: str) -> Finding:
             "Handle expected errors explicitly, log diagnostic details server-side, "
             "and return a generic production error response."
         ),
-        fix_before=body[:240],
+        fix_before="Response body omitted to protect sensitive data.",
         fix_after="return a generic error response; log the exception securely",
         source="DAST",
         confidence="MEDIUM",
@@ -82,7 +82,7 @@ def _run_baseline(client, path: str, safe_path: Optional[str] = None) -> List[Fi
     return []
 
 
-def _run_canary(client, path: str, safe_path: Optional[str] = None) -> List[Finding]:
+def _run_canary(client, path: str, safe_path: Optional[str] = None, warnings=None) -> List[Finding]:
     """Send a harmless unique marker to detect reflected response content."""
     target = safe_path if safe_path is not None else _safe_path(path)
     sep = "&" if "?" in target else "?"
@@ -90,8 +90,13 @@ def _run_canary(client, path: str, safe_path: Optional[str] = None) -> List[Find
         response = client.get(f"{target}{sep}q={_CANARY}")
     except Exception:
         logger.debug("Canary request failed for %s", path, exc_info=True)
+        if warnings is not None:
+            warnings.append(f"DAST canary failed for {path}")
         return []
 
+    content_type = response.headers.get("Content-Type", "").lower()
+    if "html" not in content_type:
+        return []
     raw = _raw_response_content(response)
     if isinstance(raw, (bytes, bytearray)):
         if _CANARY_BYTES not in raw:

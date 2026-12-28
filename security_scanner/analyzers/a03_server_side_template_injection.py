@@ -3,6 +3,7 @@ import ast
 from typing import List, Set, Tuple
 from .base import (
     BaseAnalyzer,
+    TaintTracker,
     _ParsedSource,
     _SINK_SSTI,
     _TAG_ANNASSIGN,
@@ -31,12 +32,14 @@ def analyze_parsed(
     if not (parsed.sink_mask & _SINK_SSTI):
         return
 
+    tracker = TaintTracker(parsed)
     static_vars: Set[str] = set()
     dynamic_vars: Set[str] = set()
     safe_template_names: Set[str] = set()
     scope_stack: List[Tuple[Set[str], Set[str]]] = []
 
-    for tag, node, _end_idx, extra in parsed.events:
+    for index, (tag, node, _end_idx, extra) in enumerate(parsed.events):
+        tracker.handle_event(index, tag, node, extra)
         if tag == _TAG_FUNC_ENTER:
             scope_stack.append((set(static_vars), set(dynamic_vars)))
             if extra:
@@ -95,14 +98,14 @@ def analyze_parsed(
                     if is_dynamic:
                         findings.append(Finding(
                             vuln_type=VulnerabilityType.SSTI,
-                            severity=Severity.CRITICAL,
+                            severity=Severity.CRITICAL if tracker.is_tainted(arg) else Severity.MEDIUM,
                             endpoint=endpoint,
                             file=file_path,
                             line=node.lineno,
                             code_snippet=parsed.get_line_text(node.lineno),
                             explanation=(
-                                "Variable appears to come from user input and is interpolated directly "
-                                "into a template string, enabling Server-Side Template Injection."
+                                "Dynamic template source requires review. Attacker-controlled template syntax "
+                                "can enable server-side template injection; verify the source and rendering context."
                             ),
                             fix_recommendation=(
                                 "Use render_template() with a static template file instead of rendering "
@@ -113,6 +116,7 @@ def analyze_parsed(
                             fix_after="render_template('hello.html', name=user_input)",
                             reference="https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Template_Injection_Prevention_Cheat_Sheet.html",
                             source="SAST",
+                            confidence="HIGH" if tracker.is_tainted(arg) else "LOW",
                             cwe="CWE-1336",
                         ))
 

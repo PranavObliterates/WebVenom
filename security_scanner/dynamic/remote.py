@@ -161,8 +161,11 @@ def _safe_join(
     stripped = candidate.lstrip()
     if stripped and not stripped.startswith("#") and stripped[:11].lower().startswith(_SKIP_SCHEMES):
         return None
-    joined = urljoin(base, candidate)
-    parsed = urlparse(joined)
+    try:
+        joined = urljoin(base, candidate)
+        parsed = urlparse(joined)
+    except ValueError:
+        return None
     if parsed.scheme not in ("http", "https") or not parsed.hostname:
         return None
     if parsed.username or parsed.password:
@@ -495,12 +498,13 @@ def scan_remote_url(
                 result.warnings.append(f"{url}: Request failed ({exc})")
                 continue
             requests_made += used
-            result.routes_tested += 1
             if warning:
+                result.incomplete = True
                 result.warnings.append(f"{url}: {warning}")
                 continue
             if response is None:
                 continue
+            result.routes_tested += 1
 
             headers = response.headers
             cookie_headers = headers
@@ -537,7 +541,7 @@ def scan_remote_url(
                     "PYSEC-DAST-002",
                     "CWE-209",
                     f"A benign GET returned HTTP {response.status_code}. Review error handling for information disclosure.",
-                    body[:240],
+                    f"HTTP {response.status_code}; response body omitted",
                     "Return a generic error page and keep diagnostics in server-side logs.",
                     status="potential",
                 ))
@@ -606,11 +610,12 @@ def scan_remote_url(
         )
 
         if browser:
-            _run_browser_crawl(
+            requests_made += _run_browser_crawl(
                 root, timeout, delay, max_requests - requests_made, max_pages, max_depth, result,
                 findings, authenticated,
             )
 
+        result.requests_attempted = requests_made
         result.findings = _deduplicate(findings)
         result.scan_duration_seconds = time.monotonic() - started
         logger.debug(
@@ -686,7 +691,6 @@ def _run_authorization_checks(
             if warning or auth_response is None:
                 result.warnings.append(f"Authenticated authorization check failed for {path}: {warning}")
                 continue
-            result.routes_tested += 2
             if (anon_response.status_code not in blocked and anon_response.status_code in expected
                     and auth_response.status_code in expected):
                 findings.append(_remote_finding(
@@ -716,16 +720,17 @@ def _run_browser_crawl(
     result: ScanResult,
     findings: List[Finding],
     authenticated: Optional[requests.Session],
-) -> None:
+) -> int:
     if budget <= 0:
         result.warnings.append("Browser scan skipped: request budget exhausted.")
-        return
+        return 0
     try:
         from playwright.sync_api import sync_playwright
     except ImportError:
         result.warnings.append("Browser scan requested but Playwright is not installed; install webvenom[browser].")
-        return
+        return 0
     visited = set()
+    request_count = 0
     root_origin = _origin(root)
     root_host = urlparse(root).hostname
     with sync_playwright() as playwright:
@@ -734,7 +739,6 @@ def _run_browser_crawl(
             browser = playwright.chromium.launch(headless=True)
             context = browser.new_context(service_workers="block")
             page = context.new_page()
-            request_count = 0
             last_request = [0.0]
             context = page.context
             if authenticated is not None:
@@ -783,22 +787,30 @@ def _run_browser_crawl(
                 try:
                     if request_count >= budget:
                         route.abort()
-                    elif _origin(route.request.url) == root_origin:
+                    elif route.request.method in ("GET", "HEAD") and _origin(route.request.url) == root_origin:
                         request_count += 1
                         wait = delay - (time.monotonic() - last_request[0])
                         if wait > 0:
                             time.sleep(wait)
                         last_request[0] = time.monotonic()
-                        route.continue_()
+                        # Do not let the browser follow an unchecked redirect.
+                        response = route.fetch(max_redirects=0, timeout=int(timeout * 1000))
+                        try:
+                            if 300 <= response.status < 400:
+                                route.abort()
+                            else:
+                                route.fulfill(response=response)
+                        finally:
+                            response.dispose()
                     else:
                         route.abort()
-                except ScopeError:
+                except Exception:
                     route.abort()
 
             context.route("**/*", restrict_route)
             if not hasattr(context, "route_web_socket"):
                 result.warnings.append("Browser scan skipped: WebSocket scope enforcement unavailable.")
-                return
+                return 0
             context.route_web_socket("**/*", lambda ws: ws.close())
             root_probe = root + ("&" if "?" in root else "?") + "pysecure_browser=" + CANARY
             page.goto(root_probe, wait_until="domcontentloaded", timeout=int(timeout * 1000))
@@ -840,6 +852,7 @@ def _run_browser_crawl(
         finally:
             if browser is not None:
                 browser.close()
+    return request_count
 
 
 def _collect_browser_forms(

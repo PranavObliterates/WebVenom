@@ -14,6 +14,7 @@ class ScanResult:
     warnings: List[str] = field(default_factory=list)
     forms_discovered: List[dict] = field(default_factory=list)
     browser_pages_tested: int = 0
+    requests_attempted: int = 0
     files_scanned: int = 0
     incomplete: bool = False
 

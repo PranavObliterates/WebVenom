@@ -50,7 +50,7 @@ dependencies = [
 
 [project.optional-dependencies]
 browser = [
-    "playwright>=1.40",
+    "playwright>=1.48",
 ]
 dev = [
     "pytest>=7.0",
