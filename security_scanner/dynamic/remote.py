@@ -690,7 +690,7 @@ def _run_authorization_checks(
             if (anon_response.status_code not in blocked and anon_response.status_code in expected
                     and auth_response.status_code in expected):
                 findings.append(_remote_finding(
-                    VulnerabilityType.SENSITIVE_DATA_EXPOSURE,
+                    VulnerabilityType.BROKEN_ACCESS_CONTROL,
                     Severity.HIGH,
                     url,
                     "PYSEC-AUTHZ-001",

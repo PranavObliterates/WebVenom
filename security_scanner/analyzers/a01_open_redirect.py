@@ -58,7 +58,7 @@ def analyze_parsed(
     if not (parsed.sink_mask & _SINK_REDIRECT):
         return
 
-    tracker = TaintTracker(parsed, assign_taint)
+    tracker = TaintTracker(parsed, assign_taint, safe_calls=frozenset(('int', 'float', 'url_for', 'flask.url_for', 'reverse', 'reverse_lazy', 'django.urls.reverse', 'django.urls.reverse_lazy')))
     for i, (tag, node, _end_idx, extra) in enumerate(parsed.events):
         if tracker.handle_event(i, tag, node, extra):
             continue

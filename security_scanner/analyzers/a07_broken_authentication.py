@@ -74,13 +74,13 @@ def _make_hardcoded_secret_finding(
         endpoint=endpoint,
         file=file_path,
         line=line,
-        code_snippet=code,
+        code_snippet="JWT call with hardcoded key [REDACTED]",
         explanation=(
-            f"Hardcoded secret string ('{secret_val[:12]}...') is used for JWT signing or verification. "
+            f"Hardcoded secret string ([REDACTED]) is used for JWT signing or verification. "
             f"An attacker with access to the source code can forge valid JWT authentication tokens."
         ),
         fix_recommendation="Retrieve JWT secret keys from environment variables.",
-        fix_before=f'jwt.encode(payload, "{secret_val[:10]}...", algorithm="HS256")',
+        fix_before=f'jwt.encode(payload, "[REDACTED]", algorithm="HS256")',
         fix_after='import os\nsecret_key = os.environ.get("JWT_SECRET_KEY")\njwt.encode(payload, secret_key, algorithm="HS256")',
         reference="https://cheatsheetseries.owasp.org/cheatsheets/JSON_Web_Token_for_Java_Cheat_Sheet.html",
         source="SAST",

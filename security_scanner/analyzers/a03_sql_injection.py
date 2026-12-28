@@ -45,6 +45,7 @@ def _make_finding(endpoint: str, file_path: str, line: int, code: str, variable:
         fix_after=f'cursor.execute("SELECT ... WHERE col = %s", ({variable},))',
         reference="https://cheatsheetseries.owasp.org/cheatsheets/SQL_Injection_Prevention_Cheat_Sheet.html",
         source="SAST",
+        confidence="MEDIUM",
         cwe="CWE-89",
     )
 
@@ -128,9 +129,9 @@ def analyze_parsed(
             if op_t is ast.Add:
                 full_string = reconstruct_binop_string(node, " ")
                 if SQL_KEYWORDS_PATTERN.search(full_string):
-                    active_args = tracker.active_func_args if parsed.func_count > 1 else None
+                    active_args = tracker.active_func_args
                     tainted_node = find_tainted_binop_child(
-                        parsed, node, tracker.tainted_vars, tracker.safe_vars, active_args
+                        parsed, node, tracker.tainted_vars, tracker.safe_vars, active_args, tracker.safe_calls
                     )
                     if tainted_node is not None:
                         var_name = extract_var_name(tainted_node) or "input"

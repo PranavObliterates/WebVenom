@@ -125,12 +125,15 @@ def analyze_parsed(
                 cmd_arg = extract_call_arg(node, _CMDI_KW_ARGS)
                 if cmd_arg is not None:
                     is_list_arg = isinstance(cmd_arg, (ast.List, ast.Tuple))
-                    shell_true = any(
-                        kw.arg == "shell" and type(kw.value) is ast.Constant and bool(kw.value.value)
+                    shell_may_run = any(
+                        kw.arg == "shell" and not (isinstance(kw.value, ast.Constant) and kw.value.value is False)
                         for kw in node.keywords
                     )
-                    if not (is_list_arg and not shell_true and is_subprocess):
-                        if tracker.is_tainted(cmd_arg):
+                    checked_arg = cmd_arg
+                    if is_list_arg and not shell_may_run and is_subprocess:
+                        checked_arg = cmd_arg.elts[0] if cmd_arg.elts else None
+                    if checked_arg is not None:
+                        if tracker.is_tainted(checked_arg):
                             var_name = extract_var_name(cmd_arg) or "input"
                             findings.append(_make_finding(
                                 endpoint, file_path, node.lineno, parsed.get_line_text(node.lineno), func_name, var_name

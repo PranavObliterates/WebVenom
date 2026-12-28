@@ -774,6 +774,7 @@ def is_node_tainted(
     tainted: AbstractSet[str] = _EMPTY_SET,
     safe_vars: AbstractSet[str] = _EMPTY_SET,
     active_func_args: Optional[AbstractSet[str]] = None,
+    safe_calls: Optional[AbstractSet[str]] = None,
 ) -> bool:
     """Check if an AST expression derives from untrusted user input."""
     if node is None:
@@ -791,6 +792,8 @@ def is_node_tainted(
             return True
         if node.id in safe_vars:
             return False
+        if safe_calls is not None:
+            return node.id == "request" or node.id in (active_func_args or _EMPTY_SET)
         return node.id == "request" or is_user_input_name(
             parsed, node.id, safe_vars=safe_vars, active_func_args=active_func_args
         )
@@ -804,12 +807,12 @@ def is_node_tainted(
         return (
             is_direct_user_input(parsed, node)
             or (full_name in tainted)
-            or is_node_tainted(parsed, node.value, tainted, safe_vars, active_func_args)
+            or is_node_tainted(parsed, node.value, tainted, safe_vars, active_func_args, safe_calls)
         )
 
     if t is ast.Subscript:
         return is_direct_user_input(parsed, node) or is_node_tainted(
-            parsed, node.value, tainted, safe_vars, active_func_args
+            parsed, node.value, tainted, safe_vars, active_func_args, safe_calls
         )
 
     if t is ast.Call:
@@ -817,7 +820,8 @@ def is_node_tainted(
             return True
         call_name = extract_var_name(node.func)
         func_base = call_name.rpartition(".")[2]
-        if func_base in SAFE_CALL_FUNCS or call_name in SAFE_CALL_FUNCS:
+        allowed = SAFE_CALL_FUNCS if safe_calls is None else safe_calls
+        if call_name in allowed or (safe_calls is None and func_base in allowed):
             return False
         if type(node.func) is ast.Attribute:
             fv = node.func.value
@@ -825,53 +829,53 @@ def is_node_tainted(
                 if node.func.attr in SAFE_REQUEST_ATTRIBUTES:
                     return False
                 return is_direct_user_input(parsed, node)
-            if is_node_tainted(parsed, fv, tainted, safe_vars, active_func_args):
+            if is_node_tainted(parsed, fv, tainted, safe_vars, active_func_args, safe_calls):
                 return True
         for arg in node.args:
-            if is_node_tainted(parsed, arg, tainted, safe_vars, active_func_args):
+            if is_node_tainted(parsed, arg, tainted, safe_vars, active_func_args, safe_calls):
                 return True
         for kw in node.keywords:
-            if is_node_tainted(parsed, kw.value, tainted, safe_vars, active_func_args):
+            if is_node_tainted(parsed, kw.value, tainted, safe_vars, active_func_args, safe_calls):
                 return True
         return False
 
     if t is ast.JoinedStr:
         for v in node.values:
             if type(v) is ast.FormattedValue and is_node_tainted(
-                parsed, v.value, tainted, safe_vars, active_func_args
+                parsed, v.value, tainted, safe_vars, active_func_args, safe_calls
             ):
                 return True
         return False
 
     if t is ast.BinOp:
-        return is_node_tainted(parsed, node.left, tainted, safe_vars, active_func_args) or is_node_tainted(
-            parsed, node.right, tainted, safe_vars, active_func_args
+        return is_node_tainted(parsed, node.left, tainted, safe_vars, active_func_args, safe_calls) or is_node_tainted(
+            parsed, node.right, tainted, safe_vars, active_func_args, safe_calls
         )
 
     if t is ast.BoolOp:
-        return any(is_node_tainted(parsed, v, tainted, safe_vars, active_func_args) for v in node.values)
+        return any(is_node_tainted(parsed, v, tainted, safe_vars, active_func_args, safe_calls) for v in node.values)
 
     if t is ast.IfExp:
-        return is_node_tainted(parsed, node.body, tainted, safe_vars, active_func_args) or is_node_tainted(
-            parsed, node.orelse, tainted, safe_vars, active_func_args
+        return is_node_tainted(parsed, node.body, tainted, safe_vars, active_func_args, safe_calls) or is_node_tainted(
+            parsed, node.orelse, tainted, safe_vars, active_func_args, safe_calls
         )
 
     if t is ast.Await or t is ast.UnaryOp:
         target_expr = node.value if t is ast.Await else node.operand
-        return is_node_tainted(parsed, target_expr, tainted, safe_vars, active_func_args)
+        return is_node_tainted(parsed, target_expr, tainted, safe_vars, active_func_args, safe_calls)
 
     if t is ast.NamedExpr:
-        return is_node_tainted(parsed, node.value, tainted, safe_vars, active_func_args)
+        return is_node_tainted(parsed, node.value, tainted, safe_vars, active_func_args, safe_calls)
 
     if t is ast.Dict:
         for v in node.values:
-            if v is not None and is_node_tainted(parsed, v, tainted, safe_vars, active_func_args):
+            if v is not None and is_node_tainted(parsed, v, tainted, safe_vars, active_func_args, safe_calls):
                 return True
         return False
 
     if t is ast.List or t is ast.Tuple or t is ast.Set:
         for elt in node.elts:
-            if is_node_tainted(parsed, elt, tainted, safe_vars, active_func_args):
+            if is_node_tainted(parsed, elt, tainted, safe_vars, active_func_args, safe_calls):
                 return True
         return False
 
@@ -881,14 +885,16 @@ def is_node_tainted(
 class TaintTracker:
     """Tracks function-scoped variable taint and sanitization across pre-ordered AST events."""
 
-    __slots__ = ("parsed", "tainted_vars", "safe_vars", "active_func_args", "assign_taint", "_scope_stack")
+    __slots__ = ("parsed", "tainted_vars", "safe_vars", "active_func_args", "assign_taint", "_scope_stack", "safe_calls")
 
-    def __init__(self, parsed: _ParsedSource, assign_taint: Optional[Dict[int, bool]] = None):
+    def __init__(self, parsed: _ParsedSource, assign_taint: Optional[Dict[int, bool]] = None, *, safe_calls: AbstractSet[str] = frozenset(("int", "float"))):
         self.parsed = parsed
         self.tainted_vars: Set[str] = set()
         self.safe_vars: Set[str] = set()
         self.active_func_args: AbstractSet[str] = _EMPTY_SET
-        self.assign_taint = assign_taint
+        # Sanitization is rule-specific; never share assignment decisions across rules.
+        self.assign_taint = None
+        self.safe_calls = safe_calls
         self._scope_stack: List[Tuple[Set[str], Set[str], AbstractSet[str]]] = []
 
     def enter_function(self, param_names: AbstractSet[str]) -> None:
@@ -909,7 +915,8 @@ class TaintTracker:
             node,
             self.tainted_vars,
             safe_vars=self.safe_vars,
-            active_func_args=self.active_func_args if self.parsed.func_count > 1 else None,
+            active_func_args=self.active_func_args,
+            safe_calls=self.safe_calls,
         )
 
     def is_name_tainted(self, name: str) -> bool:
@@ -919,12 +926,7 @@ class TaintTracker:
             return True
         if name in self.safe_vars:
             return False
-        return is_user_input_name(
-            self.parsed,
-            name,
-            safe_vars=self.safe_vars,
-            active_func_args=self.active_func_args if self.parsed.func_count > 1 else None,
-        )
+        return name in self.active_func_args or name == "request" or (name.startswith("request.") and name.split(".", 2)[1] not in SAFE_REQUEST_ATTRIBUTES)
 
     def handle_event(self, event_idx: int, tag: int, node: ast.AST, extra: object) -> bool:
         """Process scope/assignment tags; returns True if the event was handled."""
@@ -1038,15 +1040,16 @@ def find_tainted_binop_child(
     tainted_vars: AbstractSet[str],
     safe_vars: AbstractSet[str] = _EMPTY_SET,
     active_func_args: Optional[AbstractSet[str]] = None,
+    safe_calls: Optional[AbstractSet[str]] = None,
 ) -> Optional[ast.AST]:
     """Find the first tainted leaf expression inside a BinOp tree."""
     if isinstance(node, ast.BinOp):
         return find_tainted_binop_child(
-            parsed, node.left, tainted_vars, safe_vars, active_func_args
+            parsed, node.left, tainted_vars, safe_vars, active_func_args, safe_calls
         ) or find_tainted_binop_child(
-            parsed, node.right, tainted_vars, safe_vars, active_func_args
+            parsed, node.right, tainted_vars, safe_vars, active_func_args, safe_calls
         )
-    if is_node_tainted(parsed, node, tainted_vars, safe_vars=safe_vars, active_func_args=active_func_args):
+    if is_node_tainted(parsed, node, tainted_vars, safe_vars=safe_vars, active_func_args=active_func_args, safe_calls=safe_calls):
         return node
     return None
 

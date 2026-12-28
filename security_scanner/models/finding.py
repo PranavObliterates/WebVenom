@@ -31,10 +31,16 @@ class VulnerabilityType(Enum):
     JWT_VULNERABILITY = "JWT_VULNERABILITY"
     DEPENDENCY_VULNERABILITY = "DEPENDENCY_VULNERABILITY"
     UNPINNED_DEPENDENCY = "UNPINNED_DEPENDENCY"
+    INSECURE_DESIGN = "INSECURE_DESIGN"
+    SECURITY_LOGGING_FAILURE = "SECURITY_LOGGING_FAILURE"
+    BROKEN_ACCESS_CONTROL = "BROKEN_ACCESS_CONTROL"
 
     @property
     def owasp_category(self) -> str:
         mapping = {
+            VulnerabilityType.INSECURE_DESIGN: "A04:2021 - Insecure Design",
+            VulnerabilityType.SECURITY_LOGGING_FAILURE: "A09:2021 - Security Logging and Monitoring Failures",
+            VulnerabilityType.BROKEN_ACCESS_CONTROL: "A01:2021 - Broken Access Control",
             VulnerabilityType.SQL_INJECTION: "A03:2021 - Injection",
             VulnerabilityType.COMMAND_INJECTION: "A03:2021 - Injection",
             VulnerabilityType.XSS: "A03:2021 - Injection",

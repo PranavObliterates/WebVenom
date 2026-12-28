@@ -69,7 +69,7 @@ def analyze_parsed(
     if not (parsed.sink_mask & _SINK_XSS):
         return
 
-    tracker = TaintTracker(parsed, assign_taint)
+    tracker = TaintTracker(parsed, assign_taint, safe_calls=frozenset(('int', 'float', 'escape', 'html_escape', 'html.escape', 'markupsafe.escape', 'django.utils.html.escape')))
     html_vars: Set[str] = set()
     events = parsed.events
     n = len(events)
@@ -128,9 +128,9 @@ def analyze_parsed(
             if op_t is ast.Add:
                 full_string = reconstruct_binop_string(node, "")
                 if HTML_TAG_PATTERN.search(full_string):
-                    active_args = tracker.active_func_args if parsed.func_count > 1 else None
+                    active_args = tracker.active_func_args
                     tainted_node = find_tainted_binop_child(
-                        parsed, node, tracker.tainted_vars, tracker.safe_vars, active_args
+                        parsed, node, tracker.tainted_vars, tracker.safe_vars, active_args, tracker.safe_calls
                     )
                     if tainted_node is not None:
                         var_name = extract_var_name(tainted_node) or "input"

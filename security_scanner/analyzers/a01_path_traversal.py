@@ -63,7 +63,7 @@ def analyze_parsed(
     if not (parsed.sink_mask & _SINK_PATH):
         return
 
-    tracker = TaintTracker(parsed, assign_taint)
+    tracker = TaintTracker(parsed, assign_taint, safe_calls=frozenset(('int', 'float', 'secure_filename', 'werkzeug.utils.secure_filename')))
     for i, (tag, node, _end_idx, extra) in enumerate(parsed.events):
         if tracker.handle_event(i, tag, node, extra):
             continue
@@ -86,8 +86,6 @@ def analyze_parsed(
             if is_target:
                 path_arg = extract_call_arg(node, _PATH_KW_ARGS)
                 if path_arg is not None:
-                    if type(path_arg) is ast.Call and "secure_filename" in extract_var_name(path_arg.func):
-                        continue
                     if tracker.is_tainted(path_arg):
                         var_name = extract_var_name(path_arg) or "input"
                         findings.append(_make_finding(
