@@ -98,3 +98,39 @@ def test_lockfile_packages_are_collected_without_installation(tmp_path):
     (tmp_path / "uv.lock").write_text('[[package]]\nname = "demo-package"\nversion = "1.2.3"\n', encoding="utf-8")
     assert any(name == "demo-package" and version == "1.2.3" and line == 0
                for name, version, _, line in _pinned_requirements(str(tmp_path)))
+
+def test_shadowed_sanitizer_cannot_clear_taint():
+    source = '''
+def escape(value):
+    return value
+
+def view():
+    q = request.args.get("q")
+    return f"<div>{escape(q)}</div>"
+'''
+    assert any(f.vuln_type == VulnerabilityType.XSS for f in analyze_route("/", "app.py", source))
+
+
+def test_import_alias_sanitizer_and_untrusted_import_are_distinguished():
+    template = '''
+def view():
+    value = request.args.get("q")
+    clean = sanitize(value)
+    return f"<div>{clean}</div>"
+'''
+    trusted = "from markupsafe import escape as sanitize\n" + template
+    untrusted = "from custom import escape as sanitize\n" + template
+    assert not any(f.vuln_type == VulnerabilityType.XSS for f in analyze_route("/", "app.py", trusted))
+    assert any(f.vuln_type == VulnerabilityType.XSS for f in analyze_route("/", "app.py", untrusted))
+
+
+def test_shadowed_builtin_int_does_not_clear_sql_taint():
+    source = '''
+def int(value):
+    return value
+
+def view():
+    q = int(request.args.get("q"))
+    cursor.execute(f"SELECT * FROM t WHERE id = {q}")
+'''
+    assert any(f.rule_id == "WV-SQL-EXECUTION" for f in analyze_route("/", "app.py", source))

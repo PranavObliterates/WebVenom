@@ -605,6 +605,56 @@ def _collect_ast_facts(
     return tuple(events), sink_mask, frozenset(all_func_args), func_count  # type: ignore[arg-type]
 
 
+def _sanitizer_bindings(tree: ast.AST):
+    """Conservatively reject conflicting or shadowed bindings across the inspected source.
+
+    Route snippets can omit imports. Unbound legacy names remain heuristic;
+    explicit imports and rebindings take precedence over those assumptions.
+    """
+    aliases: Dict[str, str] = {}
+    shadowed: Set[str] = set()
+
+    def bind(local, qualified):
+        if local in aliases and aliases[local] != qualified:
+            shadowed.add(local)
+        aliases[local] = qualified
+
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                bind(alias.asname or alias.name.split(".")[0],
+                     alias.name if alias.asname else alias.name.split(".")[0])
+        elif isinstance(node, ast.ImportFrom):
+            for alias in node.names:
+                if alias.name == "*":
+                    shadowed.add("*")
+                else:
+                    bind(alias.asname or alias.name, "." * node.level + (node.module or "") + "." + alias.name)
+        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            shadowed.add(node.name)
+        elif isinstance(node, ast.arg):
+            shadowed.add(node.arg)
+        elif isinstance(node, (ast.Name, ast.Attribute)) and isinstance(node.ctx, (ast.Store, ast.Del)):
+            shadowed.add(extract_var_name(node))
+        elif isinstance(node, ast.ExceptHandler) and node.name:
+            shadowed.add(node.name)
+        elif isinstance(node, (ast.MatchAs, ast.MatchStar)) and node.name:
+            shadowed.add(node.name)
+        elif isinstance(node, ast.MatchMapping) and node.rest:
+            shadowed.add(node.rest)
+    return aliases, shadowed
+
+
+_TRUSTED_SANITIZER_NAMES = {
+    "builtins.int": "int", "builtins.float": "float",
+    "markupsafe.escape": "escape", "html.escape": "escape",
+    "django.utils.html.escape": "escape",
+    "werkzeug.utils.secure_filename": "secure_filename",
+    "flask.url_for": "url_for", "django.urls.reverse": "reverse",
+    "django.urls.reverse_lazy": "reverse_lazy",
+}
+
+
 class _ParsedSource:
     """Shared parsed AST, extracted events, sink bitmask, and taint pre-scan for a source string."""
 
@@ -623,11 +673,14 @@ class _ParsedSource:
         "_req_vars",
         "_user_input_cache",
         "_lines",
+        "sanitizer_aliases",
+        "shadowed_sanitizers",
     )
 
     def __init__(self, source_code: str):
         self.source_code = source_code
         self.tree = _parse_source(source_code)
+        self.sanitizer_aliases, self.shadowed_sanitizers = _sanitizer_bindings(self.tree)
         self.events, self.sink_mask, self.func_args, self.func_count = _collect_ast_facts(self.tree)
         self.has_request_token = "request" in source_code
         self.has_request_dot = "request." in source_code
@@ -647,6 +700,18 @@ class _ParsedSource:
             self._safe_call_vars = _EMPTY_SET
             self._safe_req_vars = _EMPTY_SET
             self._req_vars = _EMPTY_SET
+
+    def sanitizer_allowed(self, call_name: str, allowed: AbstractSet[str]) -> bool:
+        root, _, suffix = call_name.partition(".")
+        if "*" in self.shadowed_sanitizers or any(
+            call_name == name or call_name.startswith(name + ".") for name in self.shadowed_sanitizers
+        ):
+            return False
+        if root in self.sanitizer_aliases:
+            resolved = self.sanitizer_aliases[root] + ("." + suffix if suffix else "")
+            canonical = _TRUSTED_SANITIZER_NAMES.get(resolved)
+            return resolved in allowed or (canonical is not None and canonical in allowed)
+        return call_name in allowed
 
     def get_lines(self) -> List[str]:
         if self._lines is None:
@@ -823,7 +888,8 @@ def is_node_tainted(
         call_name = extract_var_name(node.func)
         func_base = call_name.rpartition(".")[2]
         allowed = SAFE_CALL_FUNCS if safe_calls is None else safe_calls
-        if call_name in allowed or (safe_calls is None and func_base in allowed):
+        if (parsed.sanitizer_allowed(call_name, allowed) if safe_calls is not None
+                else (call_name in allowed or func_base in allowed)):
             return False
         if type(node.func) is ast.Attribute:
             fv = node.func.value
