@@ -1,0 +1,65 @@
+"""Synthetic source controls: no archive extraction or target code execution."""
+import json
+import pytest
+from pypdf import PdfReader
+from security_scanner.analyzers import analyze_route
+from security_scanner.core.source_scan import scan_source
+from security_scanner.models.owasp import category_for, coverage_matrix, cwe_coverage
+from security_scanner.reporting.json_report import generate_json_report
+from security_scanner.reporting.html_report import generate_html_report
+from security_scanner.reporting.pdf_report import save_pdf_report
+from security_scanner.reporting.sarif_report import generate_sarif_report
+
+MARKER = "ghp_" + "A" * 36  # Deliberately synthetic, never submitted to a provider.
+TAR = "import tarfile as tf\nwith tf.open('sample.tar') as archive:\n    archive.extractall(filter='fully_trusted')"
+
+
+@pytest.mark.parametrize("rule,cwe,source,safe,ambiguous", [
+    ("WV-A01-SENDPRIVATE-001", "CWE-552",
+     "from flask import send_file as serve\nserve('private/credentials.json')",
+     "from flask import send_file as serve\nserve('public/style.css')",
+     "from flask import send_file as serve\nserve = custom\nserve('credentials.json')"),
+    ("WV-A01-TARLINK-001", "CWE-59", TAR, TAR.replace("fully_trusted", "data"),
+     TAR.replace("    archive.extractall", "    archive = other\n    archive.extractall")),
+    ("WV-A01-COMMENT-001", "CWE-615", "# token: " + MARKER,
+     "# token: PLACEHOLDER", "text = " + repr("# token: " + MARKER)),
+])
+def test_positive_negative_ambiguity(rule, cwe, source, safe, ambiguous):
+    found = [f for f in analyze_route("/", "app.py", source) if f.rule_id == rule]
+    assert len(found) == 1
+    assert found[0].cwe == cwe and found[0].status == "potential"
+    assert category_for(found[0], "2025").startswith("A01:2025")
+    assert category_for(found[0], "2021").startswith("A01:2021")
+    assert MARKER not in repr(found[0])
+    for control in (safe, ambiguous):
+        assert not any(f.rule_id == rule for f in analyze_route("/", "app.py", control))
+
+
+def test_tar_unrelated_binding_and_delayed_call():
+    for source in (TAR.replace("import tarfile", "import other"),
+                   TAR.replace("    archive.extractall", "    check(archive)\n    archive.extractall")):
+        assert not any(f.rule_id == "WV-A01-TARLINK-001" for f in analyze_route("/", "app.py", source))
+
+
+def test_all_formats_and_coverage(tmp_path, monkeypatch):
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    source = tmp_path / "app.py"
+    source.write_text(TAR + "\nfrom flask import send_file\nsend_file('credentials.json')\n# token: " + MARKER, encoding="utf-8")
+    result = scan_source(str(source))
+    expected = {"WV-A01-SENDPRIVATE-001", "WV-A01-TARLINK-001", "WV-A01-COMMENT-001"}
+    assert expected <= {f.rule_id for f in result.findings}
+    data = generate_json_report(result)
+    html = generate_html_report(result)
+    sarif = json.dumps(generate_sarif_report(result))
+    path = tmp_path / "report.pdf"
+    save_pdf_report(result, str(path))
+    pdf = "\n".join(p.extract_text() or "" for p in PdfReader(path).pages)
+    for output in (data, html, sarif, pdf):
+        assert MARKER not in output
+        for rule in expected:
+            assert rule in output
+    rows = {r["cwe"]: r for r in cwe_coverage(result)}
+    for cwe in ("CWE-59", "CWE-552", "CWE-615"):
+        assert rows[cwe]["state"] == "attempted" and rows[cwe]["findings"] == 1
+    assert len([r for r in rows.values() if r["category"].startswith("A01:2025") and r["candidate_modes"]]) == 14
+    assert all(r["category"].startswith("A01:2025") for r in coverage_matrix(result) if r["cwe"] in ("CWE-59", "CWE-552", "CWE-615"))

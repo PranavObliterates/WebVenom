@@ -6,3 +6,25 @@ Order: A01 → A10. Do not advance until all entries in the current category hav
 Baseline d7001dbf0bd52de4d27048edaa36f868d198e383: 7 of 40 listed CWEs have candidate checks. This batch adds CWE-219, 377, 548, 732 with explicit static patterns, positive/negative/shadowing and JSON integration controls. Expected registry count 11/40, subject to CI. No claim of exhaustive detection or deployment exposure. Review CI at the exact code revision before crediting this batch. Next: resolve remaining A01 entries; prioritize object-level authorization, resource ownership, symlink/temporary directory and explicit exposure controls. Keep all unsupported entries visible.
 
 No new branches or PRs. Only fast-forward main. No autonomous subagent execution is claimed.
+
+## A01 — second batch
+
+Verified predecessor `4292713fe1fae9e4b9f6a8e0f56535f1aa5a2a95`: [CI 52386843619](https://github.com/PranavObliterates/WebVenom/actions/runs/52386843619), six jobs passed, Python 3.12 271 passed / 4 optional browser skips (dedicated browser job passed). Baseline 11/40.
+
+Added bounded SAST candidates for CWE-59 (explicit unrestricted tar extraction with a resolved context manager), CWE-552 (literal sensitive-named file sent through Flask), CWE-615 (credential-shaped source comments, without exporting matched values). Positive, negative, ambiguous/shadowed bindings and cross-format reporting controls added. Expected 14/40, **pending exact-commit CI**. No real archive extraction, files served, or credential validation. References: https://cwe.mitre.org/data/definitions/59.html, https://cwe.mitre.org/data/definitions/552.html, https://cwe.mitre.org/data/definitions/615.html.
+
+### Manual verification dispositions (not automated coverage)
+
+All tests below use disposable synthetic accounts, local fixtures and read-only observations; record expected policy, actual result, role/tenant, resource identifier and build revision. Never use real customer data or credentials.
+
+| CWE | Manual verification protocol and remaining gap |
+|---|---|
+| 639 | Create two equal-role users with distinct owned synthetic objects. Verify each can read its own object, cannot read the other's object via a known fixture identifier, and anonymous access is denied. Capture response content markers rather than status alone. No generic ownership oracle exists. |
+| 863 | For an explicit role/action/resource policy, compare permitted and denied fixture cases using distinct verified identities. Inspect server-side decisions for mismatched role, resource and tenant. Existing anonymous-content checks do not establish correctness of authorization logic. |
+| 285 | Inventory routes and service operations against a deny-by-default access matrix; verify each expected allow and deny using synthetic identities and resources. Application policy cannot be inferred reliably from missing decorators. |
+| 284 | Review trust boundaries and resource inventory; verify each documented access restriction with an authorized and an unauthorized fixture actor. Broad access-control weakness; avoid double counting child findings. |
+| 281 | Record initial resource permissions; apply a permitted permission change to a disposable resource via the documented workflow; independently inspect effective permissions and verify denied actor remains denied. No generic mutation protocol or ACL semantics. |
+| 282 | Create a disposable resource with known owner, perform an authorized transfer, verify effective owner and old/new actor access; compare to declared policy. Ownership state and intended semantics are application-specific. |
+| 283 | Compare expected owner/role semantics against effective permissions for synthetic resources, including separate same-role users; inspect ownership metadata, not only HTTP success. No universal ownership oracle. |
+
+Next: verify this batch's CI, then continue A01 with remaining file exposure, path-specific and authorization checks where justified. These seven manual dispositions remain reviewable and never enter CWE_MODES. Do not advance to A02 yet.

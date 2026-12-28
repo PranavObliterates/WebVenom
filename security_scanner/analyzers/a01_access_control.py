@@ -1,5 +1,8 @@
 """Explicit A01 candidates; source analysis only, never execute target code."""
 import ast
+import io
+import re
+import tokenize
 from pathlib import PurePosixPath
 from .base import extract_var_name
 from ..models.finding import Finding, Severity, VulnerabilityType
@@ -7,6 +10,7 @@ from ..models.finding import Finding, Severity, VulnerabilityType
 _PRIVATE = {".env", "credentials.json", "secrets.json", "secrets.yml", "secrets.yaml",
             "id_rsa", "id_ed25519", "private.key", "private.pem", "database.sqlite3"}
 _PUBLIC = {"static", "public", "wwwroot", "htdocs"}
+_COMMENT_CREDENTIAL = re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9]{30,}|AIza[A-Za-z0-9_-]{35}|AKIA[A-Z0-9]{16})\b")
 
 
 def analyze_access_control(parsed, endpoint, file_path):
@@ -69,8 +73,60 @@ def analyze_access_control(parsed, endpoint, file_path):
                 emit(node, "WV-A01-LISTING-001", "CWE-548", "standard-directory-listing-handler",
                      "The standard SimpleHTTPRequestHandler may list directories without an index file. Verify exposure and deployment configuration.",
                      "Serve only explicitly public resources and disable directory listings.")
+        if imported(node.func, "flask.send_file"):
+            path = private_path(arg(node, 0, "path_or_file"))
+            if path is not None:
+                emit(node, "WV-A01-SENDPRIVATE-001", "CWE-552", "sensitive-file-response",
+                     "A recognized response helper serves a literal sensitive-named file. Verify route authorization and whether the file is intended for this recipient.",
+                     "Keep sensitive files outside public responses and enforce resource-level authorization before serving them.")
         if imported(node.func, "tempfile.mktemp"):
             emit(node, "WV-A01-TEMP-001", "CWE-377", "non-atomic-tempfile-name",
                  "tempfile.mktemp returns a name without atomically reserving it; subsequent use may be unsafe.",
                  "Create temporary files atomically with mkstemp or NamedTemporaryFile and manage cleanup.")
+    # An explicitly unrestricted tar extraction can resolve archive links outside
+    # the destination. Restrict to a resolved context manager and its first
+    # statement; do not guess the identity of arbitrary extractall methods.
+    for node in ast.walk(parsed.tree):
+        if not isinstance(node, ast.With) or len(node.items) != 1 or not node.body:
+            continue
+        item = node.items[0]
+        if not (isinstance(item.context_expr, ast.Call)
+                and imported(item.context_expr.func, "tarfile.open")
+                and isinstance(item.optional_vars, ast.Name)):
+            continue
+        local = item.optional_vars.id
+        ambiguous = any(
+            (isinstance(n, ast.Name) and n.id == local and isinstance(n.ctx, (ast.Store, ast.Del)) and n is not item.optional_vars)
+            or (isinstance(n, ast.arg) and n.arg == local)
+            or (isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and n.name == local)
+            or (isinstance(n, ast.alias) and (n.asname or n.name.split(".")[0]) == local)
+            for n in ast.walk(parsed.tree)
+        )
+        if ambiguous:
+            continue
+        first = node.body[0]
+        if not isinstance(first, ast.Expr) or not isinstance(first.value, ast.Call):
+            continue
+        call = first.value
+        if extract_var_name(call.func) != local + ".extractall":
+            continue
+        if any(kw.arg == "filter" and literal(kw.value) == "fully_trusted" for kw in call.keywords):
+            emit(call, "WV-A01-TARLINK-001", "CWE-59", "unrestricted-tar-link-resolution",
+                 "A recognized tar archive is extracted with the explicitly unrestricted fully_trusted filter. Archive links may resolve outside the destination; verify archive trust.",
+                 "Use a restrictive extraction filter, validate link destinations and extract untrusted archives only inside an isolated directory.")
+    # Tokenization distinguishes actual Python comments from string literals.
+    # Only credential-shaped markers qualify; no matched value is exported.
+    try:
+        for token in tokenize.generate_tokens(io.StringIO(parsed.source_code).readline):
+            if token.type == tokenize.COMMENT and _COMMENT_CREDENTIAL.search(token.string):
+                findings.append(Finding(
+                    VulnerabilityType.BROKEN_ACCESS_CONTROL, Severity.MEDIUM, endpoint,
+                    file_path, token.start[0], "credential-shaped value in comment [REDACTED]",
+                    "A source comment contains a credential-shaped value. Verify whether it is a real secret and who can access the source.",
+                    "Remove secrets from comments and rotate any exposed real credentials.",
+                    confidence="MEDIUM", status="potential", rule_id="WV-A01-COMMENT-001",
+                    cwe="CWE-615", subtype="credential-shaped-source-comment",
+                ))
+    except (tokenize.TokenError, IndentationError):
+        pass  # The shared parser handles invalid source admission.
     return findings
