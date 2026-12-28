@@ -2,6 +2,7 @@
 from collections import Counter
 from ..models.scan_result import ScanResult
 from .privacy import redacted_result
+from ..models.owasp import category_for, finding_subtype
 from ..models.finding import Severity
 
 # Severity sort order (most critical first)
@@ -59,6 +60,7 @@ def print_report(result: ScanResult) -> None:
         ),
         line,
     ]
+    header_lines.append(f"  OWASP {result.owasp_edition} | Modes: {', '.join(result.scan_modes) or 'not recorded'} | Incomplete: {result.incomplete}")
     if result.warnings:
         header_lines.append("\n  --- WARNINGS ---")
         for warning in result.warnings:
@@ -68,7 +70,7 @@ def print_report(result: ScanResult) -> None:
         if result.incomplete:
             header_lines.append("\n  [!] Scan incomplete; no findings in analyzed inputs.")
         else:
-            header_lines.append(f"\n  {BOLD}[OK]{RESET} No security issues found!")
+            header_lines.append(f"\n  {BOLD}[OK]{RESET} No security issues found! Within analyzed scope only; security not established.")
         header_lines.append(line)
         _safe_print("\n".join(header_lines))
         return
@@ -105,6 +107,7 @@ def print_report(result: ScanResult) -> None:
             f"{DIM}{source_tag}{RESET}"
         )
 
+        out_lines.append(f"      {category_for(finding, result.owasp_edition)} | {finding_subtype(finding)} | {finding.rule_id or finding.vuln_type.value} | {finding.status} | {finding.confidence}")
         file_short = (finding.file or "").rsplit("\\", 1)[-1].rsplit("/", 1)[-1]
         if finding.line > 0:
             out_lines.append(f"      at {finding.endpoint} (line {finding.line})  ->  {file_short}")

@@ -4,6 +4,7 @@ from datetime import datetime
 from typing import List, Optional
 from ..models.scan_result import ScanResult
 from .privacy import redacted_result
+from ..models.owasp import category_for, finding_subtype, coverage_matrix
 
 SEVERITY_COLORS = {
     "CRITICAL": "#dc3545",
@@ -302,12 +303,12 @@ def _escape(text: Optional[str]) -> str:
 
 
 def _build_html_parts(result: ScanResult) -> List[str]:
-    result = redacted_result(result)
     """Build HTML report fragments in a single pass over findings.
 
     Using pure-ASCII template literals keeps PEP 393 strings in compact 1-byte
     encoding, and joining fragments once eliminates O(N^2) concatenation overhead.
     """
+    result = redacted_result(result)
     esc = _escape
 
     finding_parts: List[str] = []
@@ -373,6 +374,9 @@ def _build_html_parts(result: ScanResult) -> List[str]:
             '\n            <div class="finding-meta">'
             f'\n                <span><strong>Rule:</strong> <code>{esc(finding.rule_id or vuln_val)}</code></span>'
             f'\n                <span><strong>Status:</strong> {esc(finding.status)}</span>'
+            f'\n                <span><strong>Confidence:</strong> {esc(finding.confidence)}</span>'
+            f'\n                <span><strong>Subtype:</strong> {esc(finding_subtype(finding))}</span>'
+            f'\n                <span><strong>OWASP:</strong> {esc(category_for(finding, result.owasp_edition))}</span>'
             f'\n                <span><strong>CWE:</strong> {esc(finding.cwe or "n/a")}</span>'
             f'\n                <span><strong>Location:</strong> <code>{esc(finding.endpoint)}{line_str}</code> &rarr; <code>{esc(finding.file)}</code></span>'
             '\n            </div>'
@@ -408,6 +412,14 @@ def _build_html_parts(result: ScanResult) -> List[str]:
             + "</ul></section>"
         )
 
+    coverage_html = (
+        '<section class="notice notice-info"><h2>Coverage and limitations</h2>'
+        '<p>Attempted means the associated scanner path was selected; it does not establish that every vulnerability was tested or absent.</p><ul>'
+        + "".join(f"<li>{esc(row['category'])}: {esc(row['subtype'])} — {esc(row['state'])}</li>" for row in coverage_matrix(result))
+        + "</ul></section>"
+    )
+    mode_label = esc(", ".join(result.scan_modes) or "not recorded")
+    completion = "Incomplete" if result.incomplete else "Finished within selected scope; not a security certification"
     app_escaped = esc(result.app_name)
     now_str = datetime.now().strftime("%Y-%m-%d %H:%M")
 
@@ -425,6 +437,7 @@ def _build_html_parts(result: ScanResult) -> List[str]:
         <div class="header">
             <div class="eyebrow">WEBVENOM SECURITY SCAN REPORT</div>
             <h1>{app_escaped}</h1>
+            <p>OWASP Top 10 {esc(result.owasp_edition)} | Modes: {mode_label} | {completion}</p>
             <div class="stats">
                 <div class="stat"><span class="stat-label">Routes</span><span class="stat-value">{result.routes_scanned} ({result.routes_tested} tested)</span></div>
                 <div class="stat"><span class="stat-label">Forms</span><span class="stat-value">{len(result.forms_discovered)}</span></div>
@@ -458,6 +471,7 @@ def _build_html_parts(result: ScanResult) -> List[str]:
         </div>
 
         {forms_html}
+        {coverage_html}
 """,
     ]
 
@@ -465,7 +479,8 @@ def _build_html_parts(result: ScanResult) -> List[str]:
         doc_parts.extend(finding_parts)
         doc_parts.append("\n")
     else:
-        doc_parts.append('        <div class="empty-state">No security issues found.</div>\n')
+        message = 'Scan incomplete; no findings in analyzed inputs.' if result.incomplete else 'No security issues found within the analyzed scope; this is not proof of security.'
+        doc_parts.append(f'        <div class="empty-state">{message}</div>\n')
     doc_parts.append(_SCRIPT_FOOTER)
     return doc_parts
 

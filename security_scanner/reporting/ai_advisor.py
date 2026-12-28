@@ -15,6 +15,7 @@ from typing import Optional, Dict, List
 from ..models.scan_result import ScanResult
 from ..models.finding import Finding, Severity
 from .privacy import redact_text
+from ..models.owasp import category_for, DEFAULT_EDITION
 
 _SEV_SORT = {
     Severity.CRITICAL: 0,
@@ -125,7 +126,7 @@ def generate_ai_security_summary(result: ScanResult, api_key: Optional[str] = No
         cwe, status, _ = _safe_metadata(f)
         finding_lines.append(
             f"{i}. [{f.severity.value}] {f.vuln_type.value}  "
-            f"OWASP: {f.vuln_type.owasp_category}; CWE: {cwe}; status: {status}"
+            f"OWASP: {category_for(f, result.owasp_edition)}; CWE: {cwe}; status: {status}"
         )
     finding_digest = "\n\n".join(finding_lines) or "No vulnerabilities found."
 
@@ -173,6 +174,7 @@ def generate_per_finding_analysis(
     app_name: str,
     api_key: Optional[str] = None,
     max_findings: int = 20,
+    owasp_edition: str = DEFAULT_EDITION,
 ) -> Dict[int, Dict[str, str]]:
     """For each finding, ask Gemini to produce a detailed, code-specific analysis.
 
@@ -198,7 +200,7 @@ def generate_per_finding_analysis(
         cwe, status, source = _safe_metadata(finding)
         prompt = f"""You are a senior application security engineer writing a security advisory for a developer.
 
-VULNERABILITY CLASS: {finding.vuln_type.value}  ({finding.vuln_type.owasp_category})
+VULNERABILITY CLASS: {finding.vuln_type.value}  ({category_for(finding, owasp_edition)})
 SEVERITY: {finding.severity.value}
 DETECTION METHOD: {source}
 
@@ -222,7 +224,7 @@ parameterisation separates data from control flow) and why it closes this specif
 vulnerability class in general; do not claim a verified fix for this instance.
 
 ### OWASP & CWE Mapping
-State the OWASP Top 10 (2021) category, the CWE identifier(s), and the estimated
+State the OWASP Top 10 ({owasp_edition}) category, the CWE identifier(s), and the estimated
 developer effort to apply the fix (Low / Medium / High) with a one-sentence rationale.
 
 Respond only with these four sections. No preamble or closing remarks.
@@ -315,7 +317,7 @@ def _fallback_finding_analysis(finding: Finding, error: str = "") -> Dict[str, s
         finding.fix_recommendation
         or f"Mitigates {finding.vuln_type.value} at {finding.endpoint}."
     )
-    owasp_parts = [f"OWASP 2021: {finding.vuln_type.owasp_category}."]
+    owasp_parts = [f"OWASP classification: {category_for(finding)} (default edition)."]
     if finding.cwe:
         owasp_parts.append(f"CWE: {finding.cwe}.")
     if finding.reference:
@@ -385,7 +387,7 @@ def _parse_ai_sections(text: str, result: ScanResult) -> Dict[str, str]:
 def _build_remediation_plan(result: ScanResult) -> str:
     """Build a deterministic, numbered remediation plan from actual findings."""
     if not result.findings:
-        return "No remediation actions required; zero vulnerabilities were detected in this scan."
+        return "No finding-specific remediation actions identified; review untested scope and incomplete checks."
 
     ordered = sorted(result.findings, key=lambda f: (_SEV_SORT.get(f.severity, 99), f.vuln_type.value))
     seen_types = set()
@@ -411,9 +413,11 @@ def _generate_fallback_summary(result: ScanResult, error_msg: str = "") -> Dict[
         "CRITICAL RISK" if result.critical_count > 0
         else "HIGH RISK" if result.high_count > 0
         else "MODERATE RISK" if result.medium_count > 0
-        else "LOW RISK"
+        else "NO MEDIUM-OR-HIGHER FINDINGS IN ANALYZED SCOPE"
     )
 
+    if result.incomplete:
+        posture = "INCOMPLETE; SECURITY POSTURE NOT ESTABLISHED"
     exec_summary = (
         f"WebVenom scanned '{result.app_name}' across {result.routes_scanned} route(s) "
         f"({result.routes_tested} tested dynamically) and recorded {total} finding(s). "
@@ -425,13 +429,13 @@ def _generate_fallback_summary(result: ScanResult, error_msg: str = "") -> Dict[
         top_classes = ", ".join(f"{name} ({cnt})" for name, cnt in type_counts.most_common(5))
         exec_summary += f" Severity breakdown: {result.summary()}. Detected categories: {top_classes}."
     else:
-        exec_summary += " Zero vulnerabilities were detected during this scan."
+        exec_summary += " Zero vulnerabilities were detected in the analyzed scope; this does not establish security."
 
     if error_msg:
         exec_summary += f"\n\n[Note: Gemini AI analysis unavailable — {error_msg[:200]}]"
 
     if total == 0:
-        risk_assessment = "No vulnerable endpoints or misconfigurations were observed within the scanned routes."
+        risk_assessment = "No findings in analyzed inputs. Review scan limitations; absence of findings is not proof of security."
     else:
         endpoints = []
         seen_ep = set()

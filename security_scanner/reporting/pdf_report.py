@@ -12,6 +12,7 @@ from typing import Optional, Any, Dict
 
 from ..models.scan_result import ScanResult
 from .privacy import redacted_result, redact_text
+from ..models.owasp import category_for, finding_subtype, coverage_matrix
 from ..models.finding import Severity
 
 
@@ -264,15 +265,17 @@ class _Styles:
 
 
 def _grade(result: ScanResult) -> str:
-    if result.critical_count > 0:
-        return "F  —  Critical Risk"
-    if result.high_count > 2:
-        return "D  —  High Risk"
-    if result.high_count > 0:
-        return "C  —  Moderate Risk"
-    if result.medium_count > 0:
-        return "B  —  Low Risk"
-    return "A  —  Secure"
+    if result.incomplete:
+        return "INCOMPLETE — posture not established"
+    if result.critical_count:
+        return "Critical findings observed"
+    if result.high_count:
+        return "High findings observed"
+    if result.medium_count:
+        return "Medium findings observed"
+    if result.findings:
+        return "Low or informational findings observed"
+    return "No findings in analyzed scope — security not established"
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -292,7 +295,7 @@ def _build_cover(result: ScanResult, s: _Styles, ai_active: bool) -> list:
         Spacer(1, 6),
         Paragraph(
             f"Target: <b>{_esc(result.app_name)}</b> &nbsp;|&nbsp; "
-            f"SAST + DAST &nbsp;|&nbsp; OWASP Top 10 (2021)",
+            f"Modes: {_esc(', '.join(result.scan_modes) or 'not recorded')} &nbsp;|&nbsp; OWASP Top 10 ({_esc(result.owasp_edition)})",
             s.cover_sub,
         ),
         Spacer(1, 16),
@@ -301,7 +304,7 @@ def _build_cover(result: ScanResult, s: _Styles, ai_active: bool) -> list:
     meta = [
         [
             Paragraph(f"<b>Scan Date:</b> {_esc(now)}", s.body),
-            Paragraph(f"<b>Routes Scanned:</b> {result.routes_scanned}", s.body),
+            Paragraph(f"<b>Files / Routes:</b> {result.files_scanned} / {result.routes_scanned}", s.body),
         ],
         [
             Paragraph(f"<b>Duration:</b> {result.scan_duration_seconds:.2f}s", s.body),
@@ -315,7 +318,8 @@ def _build_cover(result: ScanResult, s: _Styles, ai_active: bool) -> list:
             Paragraph("<b>Scanner:</b> WebVenom", s.body),
         ],
     ]
-    t = Table(meta, colWidths=[252, 252])
+    meta.append([Paragraph(f"<b>Requests attempted:</b> {result.requests_attempted}", s.body), Paragraph(f"<b>Browser pages:</b> {result.browser_pages_tested}", s.body)])
+    t = Table(meta, colWidths=[252, 252], splitInRow=1)
     t.setStyle(rl["cover_table_style"])
     story += [t, Spacer(1, 16)]
     return story
@@ -382,7 +386,7 @@ def _build_code_box(code: str, s: _Styles, dark: bool = True):
     style = s.code_dark if dark else s.code_light
     t = Table(
         [[Paragraph(_esc(wrapped).replace("\n", "<br/>"), style)]],
-        colWidths=[504],
+        colWidths=[504], splitInRow=1,
     )
     t.setStyle(rl["code_style_dark"] if dark else rl["code_style_light"])
     return t
@@ -434,7 +438,7 @@ def _build_findings(
         header = (
             f"<b>#{display_num} &nbsp; [{_esc(f.severity.value)}] &nbsp; "
             f"{_esc(f.vuln_type.value)}</b>"
-            f"<font color='{sev_hex}'> &nbsp; {_esc(f.vuln_type.owasp_category)}</font>"
+            f"<font color='{sev_hex}'> &nbsp; {_esc(category_for(f, result.owasp_edition))}</font>"
             f" &nbsp; <font size='8' color='#718096'>({_esc(f.source)})</font>"
         )
 
@@ -447,10 +451,12 @@ def _build_findings(
             colWidths=[252, 252],
         )
         loc_row.setStyle(loc_style)
+        evidence = Paragraph(f"<b>Rule:</b> {_esc(f.rule_id or f.vuln_type.value)} | <b>Subtype:</b> {_esc(finding_subtype(f))} | <b>Status:</b> {_esc(f.status)} | <b>Confidence:</b> {_esc(f.confidence)} | <b>CWE:</b> {_esc(f.cwe or 'unspecified')}", s.body_sm)
 
         append_story(KeepTogether([
             Paragraph(header, s.h2),
             loc_row,
+            evidence,
         ]))
         append_story(Spacer(1, 5))
 
@@ -487,7 +493,7 @@ def _build_findings(
 
             if ai_data.get("why_fix_works"):
                 append_story(Paragraph(
-                    f"<b>Why This Fix Works:</b> {_esc(ai_data['why_fix_works']).replace(chr(10), '<br/>')}",
+                    f"<b>Suggested rationale (unverified):</b> {_esc(ai_data['why_fix_works']).replace(chr(10), '<br/>')}",
                     s.body_sm,
                 ))
                 append_story(Spacer(1, 4))
@@ -513,10 +519,10 @@ def _build_findings(
                     ])
                 if f.fix_after:
                     fix_rows.append([
-                        Paragraph("<b>Fixed:</b>", s.body_sm),
+                        Paragraph("<b>Suggested:</b>", s.body_sm),
                         Paragraph(f"<font face='Courier'>{_esc(f.fix_after).replace(chr(10), '<br/>')}</font>", s.body_sm),
                     ])
-                ft = Table(fix_rows, colWidths=[70, 434])
+                ft = Table(fix_rows, colWidths=[70, 434], splitInRow=1)
                 ft.setStyle(fix_table_style)
                 append_story(Spacer(1, 4))
                 append_story(ft)
@@ -577,7 +583,7 @@ def save_pdf_report(
     per_finding_ai: Dict[int, Dict[str, str]] = {}
     if ai_active:
         per_finding_ai = generate_per_finding_analysis(
-            result.findings, result.app_name, api_key=key
+            result.findings, result.app_name, api_key=key, owasp_edition=result.owasp_edition
         )
 
     ai_summary = {k: redact_text(v) for k, v in ai_summary.items()}
@@ -596,6 +602,11 @@ def save_pdf_report(
     story += _build_cover(result, s, ai_active)
     story += _build_severity_table(result, s)
     story += _build_ai_summary(ai_summary, s, ai_active)
+    story.append(rl["PageBreak"]())
+    story.append(rl["Paragraph"]("Coverage and limitations", s.h1))
+    story.append(rl["Paragraph"]("Attempted means the associated scanner path was selected, not that every vulnerability was tested or absent. Unsupported and skipped checks require separate verification.", s.body))
+    for row in coverage_matrix(result):
+        story.append(rl["Paragraph"](_esc(f"{row['category']} | {row['subtype']} | {row['state']}"), s.body_sm))
     story.append(rl["PageBreak"]())
     story += _build_findings(result, per_finding_ai, s)
 

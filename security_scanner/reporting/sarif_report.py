@@ -6,6 +6,7 @@ import json
 from typing import Dict, Any
 from ..models.scan_result import ScanResult
 from .privacy import redacted_result
+from ..models.owasp import category_for, finding_subtype, coverage_matrix
 from ..models.finding import Severity
 
 SARIF_SCHEMA = "https://raw.githubusercontent.com/oasis-tcs/sarif-spec/master/Schemata/sarif-schema-2.1.0.json"
@@ -36,7 +37,7 @@ def generate_sarif_report(result: ScanResult) -> Dict[str, Any]:
 
     for f in result.findings:
         vt = f.vuln_type
-        rule_id = vt.value
+        rule_id = f.rule_id or vt.value
         sev_val = f.severity.value
         if rule_id not in rules_dict:
             rules_dict[rule_id] = {
@@ -46,7 +47,7 @@ def generate_sarif_report(result: ScanResult) -> Dict[str, Any]:
                 "fullDescription": {"text": f.explanation or rule_id},
                 "helpUri": f.reference or "https://owasp.org/Top10/",
                 "properties": {
-                    "category": vt.owasp_category,
+                    "category": category_for(f, result.owasp_edition),
                     "defaultSeverity": sev_val,
                 },
             }
@@ -86,6 +87,8 @@ def generate_sarif_report(result: ScanResult) -> Dict[str, Any]:
                 "status": f.status,
                 "ruleId": f.rule_id or rule_id,
                 "cwe": f.cwe,
+                "subtype": finding_subtype(f),
+                "owaspCategory": category_for(f, result.owasp_edition),
             },
         })
 
@@ -103,6 +106,8 @@ def generate_sarif_report(result: ScanResult) -> Dict[str, Any]:
                     }
                 },
                 "results": results,
+                "properties": {"owaspEdition": result.owasp_edition, "scanModes": result.scan_modes,
+                               "incomplete": result.incomplete, "coverage": coverage_matrix(result)},
             }
         ],
     }
