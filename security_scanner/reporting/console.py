@@ -48,7 +48,7 @@ def print_report(result: ScanResult) -> None:
         f"\n{BOLD}  WEBVENOM SECURITY SCAN REPORT  --  {result.app_name}{RESET}",
         line,
         (
-            f"  Routes: {result.routes_scanned}   |   "
+            f"  Files: {result.files_scanned}   |   Routes: {result.routes_scanned}   |   "
             f"Tested: {result.routes_tested}   |   "
             f"Forms: {len(result.forms_discovered)}   |   "
             f"Browser pages: {result.browser_pages_tested}   |   "

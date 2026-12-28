@@ -119,7 +119,6 @@ def generate_ai_security_summary(result: ScanResult, api_key: Optional[str] = No
 
     prompt = f"""You are a Principal Application Security Architect producing a formal security audit report.
 
-APPLICATION: {result.app_name}
 SCAN COVERAGE: {result.routes_scanned} routes  |  {result.routes_tested} dynamically tested
 FINDINGS: {len(result.findings)} total — CRITICAL: {result.critical_count}  HIGH: {result.high_count}  MEDIUM: {result.medium_count}  LOW: {result.low_count}
 SCAN DURATION: {result.scan_duration_seconds:.2f}s
@@ -133,18 +132,14 @@ Ground every statement in the actual findings above. Do not invent issues not li
 ### 1. Executive Summary
 Two to three paragraphs for a non-technical audience. State the overall security
 posture, the most severe finding categories, and the business risk if left unaddressed.
-Reference specific endpoints and vulnerability types from the digest above.
+Reference vulnerability types and counts only.
 
 ### 2. Attack Surface & Risk Analysis
-For each CRITICAL and HIGH finding: explain the specific source-to-sink data flow
-in the detected code snippet, the conditions under which exploitation is realistic,
-and the blast radius (data exposure, privilege escalation, service disruption).
-Use precise security terminology. Ground analysis in the actual code shown.
+For each CRITICAL and HIGH finding: explain typical risks of the class. No actual source-to-sink flow, code or affected resource has been supplied; do not infer them.
 
 ### 3. Prioritised Remediation Roadmap
 A numbered, sprint-ready action plan. Order items by severity and exploitability.
-For each action, state: what to change, where (file/endpoint), and why it closes
-the vulnerability. Reference specific findings by their number above.
+For each action, state a generic remediation option and verification steps. Reference specific findings by their number above.
 
 Write in clear, formal prose. Do not add sections, preamble, or commentary outside
 these three headings.
@@ -154,7 +149,7 @@ these three headings.
         text = _call_gemini(prompt, key)
         return _parse_ai_sections(text, result)
     except Exception as exc:
-        return _generate_fallback_summary(result, error_msg=str(exc))
+        return _generate_fallback_summary(result, error_msg=type(exc).__name__)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -225,7 +220,7 @@ Respond only with these four sections. No preamble or closing remarks.
             text = _call_gemini(prompt, key, timeout=25)
             results[original_idx] = _parse_finding_sections(text)
         except Exception as exc:
-            results[original_idx] = _fallback_finding_analysis(finding, str(exc))
+            results[original_idx] = _fallback_finding_analysis(finding, type(exc).__name__)
 
     return results
 

@@ -1,0 +1,70 @@
+"""Regression controls for the security correctness changes."""
+import pytest
+
+from security_scanner.analyzers import analyze_route
+from security_scanner.core.source_scan import scan_source
+from security_scanner.dynamic.response_analyzer import check_cookie_security
+from security_scanner.models.finding import VulnerabilityType
+from security_scanner.reporting.json_report import generate_json_report
+from webvenom.cli import main
+
+
+def test_static_scan_does_not_execute_target(tmp_path):
+    marker = tmp_path / "executed"
+    target = tmp_path / "app.py"
+    target.write_text(
+        f"from pathlib import Path\nPath({str(marker)!r}).touch()\n"
+        'api_key = "test-only-fake-credential"\n',
+        encoding="utf-8",
+    )
+    result = scan_source(str(target))
+    assert result.files_scanned == 1
+    assert not marker.exists()
+    assert any(f.vuln_type == VulnerabilityType.HARDCODED_SECRET and f.line == 3 for f in result.findings)
+    assert "test-only-fake-credential" not in generate_json_report(result)
+
+
+def test_static_scan_marks_bad_source_incomplete(tmp_path):
+    (tmp_path / "bad.py").write_text("def broken(\n", encoding="utf-8")
+    result = scan_source(str(tmp_path))
+    assert result.incomplete and result.warnings
+
+
+def test_context_specific_sanitizer_does_not_clear_sql_taint():
+    source = '''
+def view():
+    value = html.escape(request.args.get("q"))
+    return f"SELECT * FROM entries WHERE name = '{value}'"
+'''
+    assert any(f.vuln_type == VulnerabilityType.SQL_INJECTION for f in analyze_route("/", "app.py", source))
+
+
+def test_command_list_with_untrusted_executable():
+    source = '''
+def view():
+    program = request.args.get("program")
+    subprocess.run([program, "--version"], shell=False)
+'''
+    assert any(f.vuln_type == VulnerabilityType.COMMAND_INJECTION for f in analyze_route("/", "app.py", source))
+
+
+def test_a04_a09_positive_and_negative_controls():
+    positive = 'app.config["RATELIMIT_ENABLED"] = False\nlogging.disable(logging.CRITICAL)\n'
+    negative = 'app.config["RATELIMIT_ENABLED"] = True\nlogging.disable(logging.NOTSET)\n'
+    ids = {f.rule_id for f in analyze_route("/", "app.py", positive)}
+    assert {"WV-A04-001", "WV-A09-001"} <= ids
+    assert not analyze_route("/", "app.py", negative)
+
+
+def test_cookie_values_are_not_reported():
+    findings = check_cookie_security({"Set-Cookie": "session=synthetic-token-123"}, "/")
+    assert len(findings) == 3
+    assert all("synthetic-token-123" not in f.code_snippet for f in findings)
+
+
+def test_severity_display_filter_cannot_override_fail_on(tmp_path):
+    target = tmp_path / "app.py"
+    target.write_text('def view():\n    value = request.args.get("q")\n    return f"<div>{value}</div>"\n', encoding="utf-8")
+    with pytest.raises(SystemExit) as exc:
+        main(["scan", str(target), "--static-only", "--severity", "CRITICAL", "--fail-on", "MEDIUM"])
+    assert exc.value.code == 1

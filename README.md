@@ -1,6 +1,6 @@
 # WebVenom
 
-[![Python 3.9+](https://img.shields.io/badge/python-3.9+-blue.svg)](https://www.python.org/downloads/)
+[![Python 3.10+](https://img.shields.io/badge/python-3.10+-blue.svg)](https://www.python.org/downloads/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 [![OWASP Top 10](https://img.shields.io/badge/OWASP-Top%2010%20(2021)-orange.svg)](https://owasp.org/Top10/)
 
@@ -8,7 +8,7 @@
 
 It outputs ANSI color-coded terminal summaries, JSON, OASIS SARIF v2.1.0 reports for GitHub Code Scanning, self-contained HTML reports with severity filtering, and PDF audit reports with optional Google Gemini remediation summaries.
 
-WebVenom covers 8 of the 10 OWASP Top 10 (2021) categories (`A01`–`A03`, `A05`–`A08`, `A10`; `A04` and `A09` are not covered). In-process DAST runs benign baseline requests by default, and `scan-url` restricts crawling to `localhost` and private IP targets with strict request, depth, size, and rate limits.
+WebVenom has selected checks mapped to each of the ten OWASP Top 10 (2021) categories. This is category representation, not exhaustive detection or compliance certification. A04 and A09 have initial checks for explicit rate-limit and logging disablement. In-process DAST runs benign baseline requests by default, and `scan-url` restricts crawling to `localhost` and private IP targets with strict request, depth, size, and rate limits.
 
 **Contents:** [OWASP Coverage](#owasp-coverage) · [Installation](#installation) · [Architecture](#architecture) · [Usage](#usage) · [Optional AI Remediation](#optional-ai-remediation) · [Remote DAST](#remote-dast) · [Tests & Evaluation](#tests--evaluation) · [Repository Layout](#repository-layout) · [License](#license)
 
@@ -28,6 +28,8 @@ WebVenom covers 8 of the 10 OWASP Top 10 (2021) categories (`A01`–`A03`, `A05`
 | **A03: Injection** | Cross-Site Scripting (Reflected XSS) | SAST (unescaped HTML flows); opt-in active canary |
 | **A03: Injection** | Command Injection | SAST (shell and `subprocess` execution sinks) |
 | **A03: Injection** | Server-Side Template Injection (SSTI) | SAST (dynamic template string sinks) |
+| **A04: Insecure Design** | Explicit rate-limit disablement | SAST (configuration evidence; review compensating controls) |
+| **A09: Security Logging and Monitoring Failures** | Explicit logging disablement | SAST (logging.disable at critical level or above) |
 | **A05: Security Misconfiguration** | Debug Mode Enabled | SAST (Flask, Django, FastAPI configuration) |
 | **A05: Security Misconfiguration** | CORS Wildcard with Credentials | SAST (FastAPI/Starlette `CORSMiddleware`) |
 | **A05: Security Misconfiguration** | Missing Security Headers (CSP, HSTS, X-Frame, XCTO) | DAST (response headers) |
@@ -223,9 +225,9 @@ Legacy `.pysecurerc` and `[tool.pysecure]` sections remain supported for backwar
 
 ## Optional AI Remediation
 
-When generating PDF reports (`--pdf`), WebVenom can use Google's Gemini API (`gemini-2.5-flash`) to summarize risk and suggest code-specific fixes:
+When generating PDF reports (`--pdf`), WebVenom can optionally use Gemini to summarize vulnerability categories and suggest generic, unverified remediation. Source snippets, endpoints and credential values are not included in AI prompts.
 
-- **Key resolution order**: `--api-key`, then the `GEMINI_API_KEY` environment variable, then an interactive terminal prompt (unless `--no-ai-prompt` is passed or stdin is not a TTY).
+- **Key resolution order**: `--api-key` or `GEMINI_API_KEY`. The CLI does not automatically prompt. Prefer the environment variable to avoid command history exposure.
 - **Session-only memory**: Keys passed via `--api-key` or the prompt remain in process memory only and are never written to disk, config files, or git.
 - **Deterministic fallback**: If no API key is provided or the request fails, WebVenom falls back to its built-in rule summaries so PDF generation still completes.
 
@@ -342,3 +344,7 @@ jobs:
 ## License
 
 Distributed under the MIT License. See [LICENSE](LICENSE) for details.
+
+### Static source scan limitations
+
+`--static-only` parses Python source files or local directories without importing target code. It scans module and function bodies, but does not yet resolve cross-file calls or prove data flow across modules. Runtime framework configuration checks require a trusted application and dynamic mode. A scan with skipped/invalid source files returns exit code 2. A clean report does not establish that an application is secure.

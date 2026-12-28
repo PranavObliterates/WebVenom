@@ -314,7 +314,7 @@ def main(argv=None):
     scan_parser.add_argument(
         "--static-only",
         action="store_true",
-        help="Run source analysis only; disable passive baseline requests."
+        help="Parse Python files without importing or executing target code."
     )
     scan_parser.add_argument(
         "--active-dast",
@@ -452,15 +452,6 @@ def main(argv=None):
             parser.error("--osv requires --dependencies.")
         if args.active_dast and args.static_only:
             parser.error("--active-dast cannot be used with --static-only.")
-        print(f"\n[*] Loading application from: {args.target}...")
-        try:
-            app = load_app_from_path(args.target)
-        except Exception as e:
-            if args.debug:
-                logger.exception("Application loading failed")
-            print(f"[!] Error loading target app: {e}", file=sys.stderr)
-            sys.exit(1)
-
         dep_file_part, _ = _split_target_spec(args.target)
         dep_root = ""
         if args.dependencies:
@@ -473,14 +464,15 @@ def main(argv=None):
         mode = "DAST + active canaries" if args.active_dast else ("DAST" if not args.static_only else "Static Only")
         print(f"[*] Starting WebVenom scan (SAST + {mode})...")
         try:
-            scan_app_fn = _resolve("scan_app")
-            result = scan_app_fn(
-                app,
-                dynamic=not args.static_only,
-                active_dast=args.active_dast,
-                dependency_root=dep_root,
-                osv_lookup=args.osv,
-            )
+            if args.static_only:
+                from security_scanner.core.source_scan import scan_source
+                result = scan_source(dep_file_part, dependency_root=dep_root, osv_lookup=args.osv)
+            else:
+                app = load_app_from_path(args.target)
+                result = _resolve("scan_app")(
+                    app, dynamic=True, active_dast=args.active_dast,
+                    dependency_root=dep_root, osv_lookup=args.osv,
+                )
         except Exception as e:
             if args.debug:
                 logger.exception("Scan failed")
@@ -514,7 +506,7 @@ def main(argv=None):
         _resolve("print_report")(result)
         _emit_optional_reports(result, args, print_sarif_msg=True, prompt_for_pdf_key=False)
 
-        sys.exit(1 if has_violating_issues else 0)
+        sys.exit(2 if result.incomplete else (1 if has_violating_issues else 0))
 
     if args.command == "scan-url":
         if args.max_pages < 1 or args.max_depth < 0 or args.max_requests < 1:

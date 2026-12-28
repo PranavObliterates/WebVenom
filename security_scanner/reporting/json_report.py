@@ -48,6 +48,8 @@ def generate_json_report(result: ScanResult) -> str:
         "scan_date": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
         "app_name": result.app_name,
         "routes_scanned": result.routes_scanned,
+        "files_scanned": result.files_scanned,
+        "incomplete": result.incomplete,
         "routes_tested": result.routes_tested,
         "warnings": result.warnings,
         "forms_discovered": result.forms_discovered,

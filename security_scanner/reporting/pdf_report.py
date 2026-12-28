@@ -453,7 +453,7 @@ def _build_findings(
         append_story(Spacer(1, 5))
 
         if f.code_snippet:
-            append_story(Paragraph("<b>Detected Vulnerable Code:</b>", s.h3))
+            append_story(Paragraph("<b>Observed code or evidence:</b>", s.h3))
             append_story(_build_code_box(f.code_snippet, s, dark=True))
             append_story(Spacer(1, 5))
 
@@ -477,7 +477,7 @@ def _build_findings(
                 append_story(Spacer(1, 5))
 
             if ai_data.get("fixed_code"):
-                append_story(Paragraph("<b>Corrected Implementation:</b>", s.h3))
+                append_story(Paragraph("<b>Suggested implementation (unverified):</b>", s.h3))
                 append_story(_build_code_box(ai_data["fixed_code"], s, dark=False))
                 append_story(Spacer(1, 4))
 
