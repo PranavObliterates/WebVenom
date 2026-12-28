@@ -2,6 +2,7 @@
 from dataclasses import dataclass, field
 from typing import List
 from .finding import Finding, Severity
+from .owasp import DEFAULT_EDITION
 
 
 @dataclass
@@ -18,6 +19,8 @@ class ScanResult:
     files_scanned: int = 0
     incomplete: bool = False
     dependency_inventory: dict = field(default_factory=dict)
+    owasp_edition: str = DEFAULT_EDITION
+    scan_modes: List[str] = field(default_factory=list)
 
     @property
     def critical_count(self) -> int:

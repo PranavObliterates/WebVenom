@@ -395,6 +395,8 @@ def main(argv=None):
         help="Crawl and passively scan a localhost/private-network web application.",
     )
     url_parser.add_argument("url", help="HTTP(S) URL on localhost or a private IP address.")
+    for scan_command in (scan_parser, url_parser):
+        scan_command.add_argument("--owasp-edition", choices=("2021", "2025"), default="2025", help="Report taxonomy edition (default: 2025).")
     url_parser.add_argument("--max-pages", type=int, default=50, help="Maximum HTML pages to crawl (default: 50).")
     url_parser.add_argument("--max-depth", type=int, default=3, help="Maximum link depth (default: 3).")
     url_parser.add_argument("--max-requests", type=int, default=150, help="Hard request budget (default: 150).")
@@ -481,6 +483,9 @@ def main(argv=None):
                 from security_scanner.analyzers.installed_inventory import audit_installed_inventory
                 inventory, findings, warnings = audit_installed_inventory(args.installed_dependencies, osv_lookup=args.osv)
                 result.dependency_inventory = inventory
+                result.scan_modes.append('inventory')
+                if args.osv and 'osv' not in result.scan_modes:
+                    result.scan_modes.append('osv')
                 result.findings.extend(findings)
                 result.warnings.extend(warnings)
                 result.incomplete |= bool(warnings)
@@ -490,6 +495,7 @@ def main(argv=None):
             print(f"[!] Scan failed: {e}", file=sys.stderr)
             sys.exit(1)
 
+        result.owasp_edition = args.owasp_edition
         cfg = load_cli_config(args.target)
 
         severity_filter = args.severity or cfg.get("severity")
@@ -544,6 +550,9 @@ def main(argv=None):
             if args.dependencies:
                 from security_scanner.analyzers.a06_vulnerable_components import audit_dependencies
                 dep_findings, dep_warnings = audit_dependencies(args.dependencies, osv_lookup=args.osv)
+                result.scan_modes.append('dependencies')
+                if args.osv:
+                    result.scan_modes.append('osv')
                 result.findings.extend(dep_findings)
                 result.warnings.extend(dep_warnings)
                 result.incomplete |= bool(dep_warnings)
@@ -558,6 +567,7 @@ def main(argv=None):
             print(f"[!] Remote scan failed: {exc}", file=sys.stderr)
             sys.exit(2)
 
+        result.owasp_edition = args.owasp_edition
         _resolve("print_report")(result)
         _emit_optional_reports(result, args, print_sarif_msg=False, prompt_for_pdf_key=False)
         severity_cls = _resolve("Severity")

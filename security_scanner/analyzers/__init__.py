@@ -41,6 +41,7 @@ from .a05_security_misconfiguration import check_flask_config, check_django_conf
 from .a07_broken_authentication import JWTAnalyzer, analyze_parsed as _analyze_jwt
 from .a06_vulnerable_components import scan_dependency_manifests, scan_osv_advisories
 from .design_logging import analyze_design_logging
+from .exceptional_conditions import analyze_exceptional_conditions
 
 _SHARED_TAINT_MASK = _SINK_SQLI | _SINK_XSS | _SINK_CMDI | _SINK_PATH | _SINK_SSRF | _SINK_REDIRECT
 
@@ -50,6 +51,7 @@ def analyze_route(endpoint: str, file_path: str, source_code: str) -> List[Findi
     parsed = get_parsed_source(source_code)
     mask = parsed.sink_mask
     findings: List[Finding] = analyze_design_logging(parsed.tree, endpoint, file_path)
+    findings.extend(analyze_exceptional_conditions(parsed.tree, endpoint, file_path))
     if not mask:
         return findings
     # Only allocate shared Assign taint memo when 2+ shared-taint rules are active.

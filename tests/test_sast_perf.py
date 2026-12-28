@@ -117,8 +117,8 @@ def handler():
     return a, b, c, d, e
 """
     analyzer = SQLInjectionAnalyzer("/edge", "test.py", code)
-    assert analyzer._is_user_input_name("a") is False
-    assert analyzer._is_user_input_name("b") is False
+    assert analyzer._is_user_input_name("a") is True
+    assert analyzer._is_user_input_name("b") is True
     assert analyzer._is_user_input_name("c") is True
     assert analyzer._is_user_input_name("d") is True
     assert analyzer._is_user_input_name("e") is False

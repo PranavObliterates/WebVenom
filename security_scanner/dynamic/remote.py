@@ -507,7 +507,13 @@ def scan_remote_url(
         forms: List[Dict[str, object]] = []
         last_request = [0.0]
         requests_made = getattr(authenticated, "webvenom_auth_requests", 0)
-        result = ScanResult(app_name=f"remote:{origin[1]}")
+        result = ScanResult(app_name=f"remote:{origin[1]}", scan_modes=["dast"])
+        if active:
+            result.scan_modes.append("active")
+        if browser:
+            result.scan_modes.append("browser")
+        if auth_config.get("authorization"):
+            result.scan_modes.append("authorization")
         logger.debug(
             "Starting private-target scan of %s (page limit=%d, depth=%d, request budget=%d)",
             root,

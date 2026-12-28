@@ -152,7 +152,7 @@ def test_scan_url_audits_dependency_manifests_once(tmp_path):
     from security_scanner.models.scan_result import ScanResult
 
     with patch("webvenom.cli.scan_remote_url", return_value=ScanResult("test")):
-        with patch("webvenom.cli.scan_dependency_manifests", return_value=[]) as audit:
+        with patch("security_scanner.analyzers.a06_vulnerable_components.audit_dependencies", return_value=([], [])) as audit:
             with pytest.raises(SystemExit) as exc:
                 main([
                     "scan-url",
@@ -161,7 +161,7 @@ def test_scan_url_audits_dependency_manifests_once(tmp_path):
                     str(tmp_path),
                 ])
     assert exc.value.code == 0
-    audit.assert_called_once_with(str(tmp_path))
+    audit.assert_called_once_with(str(tmp_path), osv_lookup=False)
 
 
 def test_debug_flag_enables_scanner_diagnostics(caplog):

@@ -34,6 +34,7 @@ class VulnerabilityType(Enum):
     INSECURE_DESIGN = "INSECURE_DESIGN"
     SECURITY_LOGGING_FAILURE = "SECURITY_LOGGING_FAILURE"
     BROKEN_ACCESS_CONTROL = "BROKEN_ACCESS_CONTROL"
+    EXCEPTIONAL_CONDITION = "EXCEPTIONAL_CONDITION"
 
     @property
     def owasp_category(self) -> str:
@@ -61,7 +62,7 @@ class VulnerabilityType(Enum):
             VulnerabilityType.INSECURE_DESERIALIZATION: "A08:2021 - Software and Data Integrity Failures",
             VulnerabilityType.SSRF: "A10:2021 - Server-Side Request Forgery",
         }
-        return mapping.get(self, "OWASP Top 10")
+        return mapping.get(self, "Unmapped in OWASP 2021")
 
 
 @dataclass

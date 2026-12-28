@@ -23,7 +23,13 @@ def scan_source(target, *, dependency_root="", osv_lookup=False):
         path = module.with_suffix(".py") if module.with_suffix(".py").is_file() else module
     if not path.exists() or path.is_symlink():
         raise ValueError("Static scan requires an existing non-symlink Python file or directory.")
-    result = ScanResult(app_name=str(path))
+    result = ScanResult(app_name=str(path), scan_modes=['sast'])
+    if path.is_dir():
+        result.scan_modes.append('project-flow')
+    if dependency_root:
+        result.scan_modes.append('dependencies')
+    if osv_lookup:
+        result.scan_modes.append('osv')
     project_sources = {}
 
     def walk_error(exc):

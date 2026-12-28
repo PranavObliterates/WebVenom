@@ -124,7 +124,15 @@ def scan_app(
 
     # Detect framework
     detected_framework = _detect_framework(app) if framework == "auto" else framework.lower()
-    result = ScanResult(app_name=_get_app_name(app))
+    result = ScanResult(app_name=_get_app_name(app), scan_modes=['sast', 'framework-config'])
+    if dynamic:
+        result.scan_modes.append('dast')
+    if dynamic and active_dast:
+        result.scan_modes.append('active')
+    if dependency_root:
+        result.scan_modes.append('dependencies')
+    if osv_lookup:
+        result.scan_modes.append('osv')
 
     # Step 1: Discover routes (skip reading source of third-party packages)
     if detected_framework == "flask":

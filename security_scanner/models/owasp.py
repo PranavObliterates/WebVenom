@@ -1,0 +1,111 @@
+"""Version-aware OWASP Web Top 10 taxonomy and conservative capability manifest.
+
+Category mappings are WebVenom primary risk classifications, not certification
+or exhaustive official CWE coverage. A category is never marked secure.
+Sources: https://owasp.org/Top10/2021/ and https://top10.owasp.org/2025/
+"""
+EDITIONS = {
+    "2021": ("Broken Access Control", "Cryptographic Failures", "Injection",
+             "Insecure Design", "Security Misconfiguration", "Vulnerable and Outdated Components",
+             "Identification and Authentication Failures", "Software and Data Integrity Failures",
+             "Security Logging and Monitoring Failures", "Server-Side Request Forgery"),
+    "2025": ("Broken Access Control", "Security Misconfiguration", "Software Supply Chain Failures",
+             "Cryptographic Failures", "Injection", "Insecure Design", "Authentication Failures",
+             "Software or Data Integrity Failures", "Security Logging and Alerting Failures",
+             "Mishandling of Exceptional Conditions"),
+}
+DEFAULT_EDITION = "2025"
+# 2025 is not a simple renumbering: SSRF -> A01; credentials -> A07;
+# error details -> A10. Prefer specific evidence where available.
+_CATEGORY_2025 = {
+    "BROKEN_ACCESS_CONTROL": 1, "PATH_TRAVERSAL": 1, "OPEN_REDIRECT": 1, "CSRF_MISSING": 1, "SSRF": 1,
+    "DEBUG_MODE": 2, "INSECURE_COOKIE": 2, "MISSING_SECURITY_HEADER": 2, "CORS_MISCONFIGURATION": 2,
+    "DEPENDENCY_VULNERABILITY": 3, "UNPINNED_DEPENDENCY": 3, "SUPPLY_CHAIN_FAILURE": 3,
+    "WEAK_CRYPTO": 4, "HARDCODED_SECRET": 7, "SENSITIVE_DATA_EXPOSURE": 1,
+    "SQL_INJECTION": 5, "COMMAND_INJECTION": 5, "XSS": 5, "SSTI": 5, "XML_INJECTION": 5,
+    "INSECURE_DESIGN": 6, "JWT_VULNERABILITY": 7, "AUTHENTICATION_FAILURE": 7,
+    "INSECURE_DESERIALIZATION": 8, "DATA_INTEGRITY_FAILURE": 8,
+    "SECURITY_LOGGING_FAILURE": 9, "EXCEPTIONAL_CONDITION": 10,
+}
+_CWE_2025 = {"CWE-209": 10, "CWE-636": 10, "CWE-798": 7, "CWE-259": 7,
+             "CWE-321": 4, "CWE-200": 1, "CWE-201": 1, "CWE-918": 1, "CWE-352": 1}
+_SUBTYPES = {
+    "WV-SQL-CONSTRUCTION": "sql-construction", "WV-SQL-EXECUTION": "sql-execution",
+    "WV-FLOW-SQL-001": "cross-file-sql-execution", "PYSEC-DAST-001": "reflected-canary",
+    "PYSEC-DAST-003": "dom-html-sink-canary", "PYSEC-AUTHZ-001": "anonymous-content-access",
+    "WV-XSS-HTML-CONSTRUCTION": "server-html-construction", "WV-A04-001": "rate-limit-disabled",
+    "WV-A09-001": "logging-disabled", "WV-EXC-001": "fail-open-authorization",
+}
+# Each row is an explicit bounded capability or a gap, not a claim of test
+# completion. Mode is the actual selected scanner path. Unknown modes do not
+# get automatic coverage credit.
+_CAPABILITIES = (
+    ("BROKEN_ACCESS_CONTROL", "path-traversal", "sast"),
+    ("BROKEN_ACCESS_CONTROL", "open-redirect", "sast"),
+    ("BROKEN_ACCESS_CONTROL", "anonymous-content-access", "authorization"),
+    ("BROKEN_ACCESS_CONTROL", "multi-role-object-authorization", None),
+    ("SSRF", "python-http-url-taint", "sast"),
+    ("SSRF", "blind-and-second-order-ssrf", None),
+    ("DEBUG_MODE", "framework-debug-and-config", "framework-config"),
+    ("INSECURE_COOKIE", "cookie-and-header-hardening", "dast"),
+    ("DEPENDENCY_VULNERABILITY", "manifest-pinning", "dependencies"),
+    ("DEPENDENCY_VULNERABILITY", "known-advisory-lookup", "osv"),
+    ("DEPENDENCY_VULNERABILITY", "installed-metadata-graph", "inventory"),
+    ("DEPENDENCY_VULNERABILITY", "build-and-artifact-integrity", None),
+    ("WEAK_CRYPTO", "weak-hash-patterns", "sast"),
+    ("WEAK_CRYPTO", "key-lifecycle-and-nonce-reuse", None),
+    ("SQL_INJECTION", "sql-construction-and-execution", "sast"),
+    ("SQL_INJECTION", "cross-file-sql", "project-flow"),
+    ("SQL_INJECTION", "blind-and-second-order-sql", None),
+    ("XSS", "server-html-construction", "sast"),
+    ("XSS", "reflected-canary", "active"),
+    ("XSS", "dom-html-sink-canary", "browser"),
+    ("XSS", "stored-and-blind-xss", None),
+    ("XSS", "javascript-and-template-source-analysis", None),
+    ("COMMAND_INJECTION", "command-execution-patterns", "sast"),
+    ("SSTI", "python-template-construction", "sast"),
+    ("SQL_INJECTION", "nosql-ldap-xpath-injection", None),
+    ("INSECURE_DESIGN", "rate-limit-disabled", "sast"),
+    ("INSECURE_DESIGN", "business-logic-and-threat-model-review", None),
+    ("JWT_VULNERABILITY", "jwt-verification-patterns", "sast"),
+    ("JWT_VULNERABILITY", "session-identity-marker", "authorization"),
+    ("JWT_VULNERABILITY", "password-recovery-and-mfa", None),
+    ("INSECURE_DESERIALIZATION", "pickle-and-yaml-patterns", "sast"),
+    ("INSECURE_DESERIALIZATION", "signature-and-update-integrity", None),
+    ("SECURITY_LOGGING_FAILURE", "logging-disabled", "sast"),
+    ("SECURITY_LOGGING_FAILURE", "alert-delivery-and-monitoring-effectiveness", None),
+    ("EXCEPTIONAL_CONDITION", "fail-open-authorization", "sast"),
+    ("EXCEPTIONAL_CONDITION", "resource-exhaustion-and-state-recovery", None),
+)
+
+
+def category_label(edition, number):
+    return f"A{number:02}:{edition} - {EDITIONS[edition][number - 1]}"
+
+
+def category_for(finding, edition=DEFAULT_EDITION):
+    if edition not in EDITIONS:
+        raise ValueError("Unsupported OWASP edition")
+    if edition == "2021":
+        return finding.vuln_type.owasp_category
+    number = _CWE_2025.get(finding.cwe, _CATEGORY_2025.get(finding.vuln_type.value))
+    return category_label(edition, number) if number else "Unmapped"
+
+
+def finding_subtype(finding):
+    return finding.subtype or _SUBTYPES.get(finding.rule_id, "unspecified")
+
+
+def coverage_matrix(result):
+    from .finding import Finding, Severity, VulnerabilityType
+    modes = set(result.scan_modes)
+    rows = []
+    for family, subtype, mode in _CAPABILITIES:
+        prototype = Finding(VulnerabilityType[family], Severity.INFO, "", "", 0, "", "", "")
+        category = category_for(prototype, result.owasp_edition)
+        # Incomplete scans cannot prove execution for each individual rule.
+        state = ("unsupported" if mode is None else "skipped" if mode not in modes
+                 else "attempted-incomplete" if result.incomplete else "attempted")
+        rows.append({"category": category, "family": family, "subtype": subtype,
+                     "mode": mode or "manual-or-future", "state": state})
+    return rows
