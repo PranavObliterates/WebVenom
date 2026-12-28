@@ -28,9 +28,7 @@ USER_INPUT_SOURCES = [
 
 # Safe internal request attributes that do NOT represent untrusted user input
 SAFE_REQUEST_ATTRIBUTES = {
-    "path", "full_path", "get_full_path", "method", "endpoint", "is_secure",
-    "scheme", "user", "session", "blueprint", "url_root", "host_url",
-    "resolver_match", "site",
+    "method", "endpoint", "is_secure", "scheme", "blueprint", "resolver_match",
 }
 
 # Sanitizers and safe type converters/URL generators
@@ -878,9 +876,9 @@ def is_node_tainted(
         )
 
     if t is ast.Subscript:
-        return is_direct_user_input(parsed, node) or is_node_tainted(
+        return (is_direct_user_input(parsed, node) or is_node_tainted(
             parsed, node.value, tainted, safe_vars, active_func_args, safe_calls
-        )
+        ) or is_node_tainted(parsed, node.slice, tainted, safe_vars, active_func_args, safe_calls))
 
     if t is ast.Call:
         if is_direct_user_input(parsed, node):

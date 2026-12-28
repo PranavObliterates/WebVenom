@@ -63,7 +63,7 @@ def scan_source(target, *, dependency_root="", osv_lookup=False):
         result.findings.extend(flow_findings)
         if exhausted:
             result.incomplete = True
-            result.warnings.append("Project flow analysis reached its bounded step limit.")
+            result.warnings.append("Project flow analysis was limited by unsupported control flow, recursion, or its analysis budget.")
     if not result.files_scanned:
         result.incomplete = True
         result.warnings.append("No Python files were successfully analyzed.")

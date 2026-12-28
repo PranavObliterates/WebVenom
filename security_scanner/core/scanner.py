@@ -144,6 +144,7 @@ def scan_app(
         dep_findings, dep_warnings = audit_dependencies(dependency_root, osv_lookup=osv_lookup)
         result.findings.extend(dep_findings)
         result.warnings.extend(dep_warnings)
+        result.incomplete |= bool(dep_warnings)
 
     # Step 2: Static Analysis (SAST) on each route using shared single-pass AST facts
     findings_extend = result.findings.extend

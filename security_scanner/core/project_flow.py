@@ -102,6 +102,7 @@ class ProjectFlow:
         self.findings = {}
         self.steps = 0
         self.exhausted = False
+        self.unsupported = False
 
     def tick(self):
         self.steps += 1
@@ -239,12 +240,16 @@ class ProjectFlow:
             else:
                 # Loops, exceptions, dynamic dispatch and unsupported control
                 # flow are not followed; never invent a path after them.
+                self.unsupported = True
                 return self.choose(*returns), True
         return self.choose(*returns), False
 
     def function(self, module, name, env, chain):
         key = (module, name)
-        if key in chain or len(chain) >= _MAX_DEPTH or not self.tick():
+        if key in chain or len(chain) >= _MAX_DEPTH:
+            self.unsupported = True
+            return ()
+        if not self.tick():
             return ()
         fn = self.modules[module].functions[name]
         if fn is None:
@@ -267,7 +272,7 @@ class ProjectFlow:
                     self.function(module, name, {}, ())
                 if self.exhausted:
                     return list(self.findings.values()), True
-        return list(self.findings.values()), self.exhausted
+        return list(self.findings.values()), self.exhausted or self.unsupported
 
 
 def analyze_project_flow(root, sources: Dict[str, str]):

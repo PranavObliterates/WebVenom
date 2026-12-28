@@ -483,8 +483,8 @@ return "<h1>%s</h1>" % name
     assert findings[0].vuln_type == VulnerabilityType.XSS
 
 
-def test_open_redirect_safe_request_path_not_flagged():
-    """Ensure internal redirection to request.path or request.get_full_path() is not flagged."""
+def test_open_redirect_request_path_is_potential():
+    """Request URL-derived values require explicit safe redirect validation."""
     code = '''
 if request.method == "POST":
     return redirect(request.path)
@@ -492,7 +492,7 @@ return HttpResponseRedirect(request.get_full_path())
 '''
     analyzer = OpenRedirectAnalyzer("/profile", "test.py", code)
     findings = analyzer.analyze()
-    assert len(findings) == 0
+    assert len(findings) == 2
 
 
 def test_open_redirect_keyword_arg_detected():

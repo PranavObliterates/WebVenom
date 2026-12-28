@@ -85,15 +85,17 @@ def _collect_manifests(
     root: str,
     collect_findings: bool = True,
     collect_pinned: bool = True,
+    warnings: Optional[List[str]] = None,
 ) -> Tuple[List[Finding], List[Tuple[str, str, str, int]]]:
     """Single-pass manifest scanner returning unpinned findings and pinned packages."""
     findings: List[Finding] = []
     packages: List[Tuple[str, str, str, int]] = []
+    warnings = warnings if warnings is not None else []
+    if not os.path.exists(root):
+        warnings.append("Dependency scan root does not exist.")
 
     for manifest, path in _walk_manifests(root):
         if manifest in ("Pipfile.lock", "poetry.lock", "uv.lock"):
-            if not collect_pinned:
-                continue
             try:
                 with open(path, "rb") as handle:
                     data = json.load(handle) if manifest == "Pipfile.lock" else tomllib.load(handle)
@@ -109,14 +111,17 @@ def _collect_manifests(
                                if isinstance(pkg, dict)]
                 for name, version in entries:
                     if isinstance(name, str) and isinstance(version, str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.+-]*", version):
-                        packages.append((name, version, path, 0))
-            except (OSError, ValueError, TypeError, AttributeError):
+                        if collect_pinned:
+                            packages.append((name, version, path, 0))
+            except (OSError, ValueError, TypeError, AttributeError) as exc:
+                warnings.append(f"Manifest skipped: {path}: {type(exc).__name__}")
                 continue
             continue
         if manifest == "pyproject.toml":
             try:
                 dependencies = _read_pyproject(path).get("project", {}).get("dependencies") or []
-            except (OSError, ValueError, ImportError):
+            except (OSError, ValueError, ImportError, AttributeError, TypeError) as exc:
+                warnings.append(f"Manifest skipped: {path}: {type(exc).__name__}")
                 continue
             for spec in dependencies:
                 if not isinstance(spec, str):
@@ -138,6 +143,8 @@ def _collect_manifests(
 
         if manifest == "Pipfile":
             try:
+                with open(path, "rb") as handle:
+                    tomllib.load(handle)
                 with open(path, encoding="utf-8") as handle:
                     section = ""
                     for line_number, raw in enumerate(handle, 1):
@@ -164,7 +171,8 @@ def _collect_manifests(
                                 "Pin production dependencies to exact versions and update them through a reviewed process.",
                                 VulnerabilityType.UNPINNED_DEPENDENCY,
                             ))
-            except OSError:
+            except (OSError, ValueError, UnicodeError) as exc:
+                warnings.append(f"Manifest skipped: {path}: {type(exc).__name__}")
                 continue
             continue
 
@@ -187,7 +195,8 @@ def _collect_manifests(
                                 "Pin production dependencies and update them through a reviewed dependency process.",
                                 VulnerabilityType.UNPINNED_DEPENDENCY,
                             ))
-        except OSError:
+        except (OSError, UnicodeError) as exc:
+            warnings.append(f"Manifest skipped: {path}: {type(exc).__name__}")
             continue
 
     return findings, packages
@@ -310,17 +319,21 @@ def _query_pinned_osv(
 
 def scan_osv_advisories(root: str, timeout: float = 8.0) -> Tuple[List[Finding], List[str]]:
     """Query OSV.dev for pinned direct dependencies; performs network access."""
-    return _query_pinned_osv(_pinned_requirements(root), timeout=timeout)
+    warnings: List[str] = []
+    _, pinned = _collect_manifests(root, collect_findings=False, warnings=warnings)
+    findings, advisory_warnings = _query_pinned_osv(pinned, timeout=timeout)
+    return findings, warnings + advisory_warnings
 
 
 def audit_dependencies(
     root: str, osv_lookup: bool = False, timeout: float = 8.0
 ) -> Tuple[List[Finding], List[str]]:
     """Audit dependency manifests and optionally query OSV in a single directory walk."""
-    findings, pinned = _collect_manifests(root, collect_findings=True, collect_pinned=osv_lookup)
     warnings: List[str] = []
+    findings, pinned = _collect_manifests(root, collect_findings=True, collect_pinned=osv_lookup, warnings=warnings)
     if osv_lookup and pinned:
-        osv_findings, warnings = _query_pinned_osv(pinned, timeout=timeout)
+        osv_findings, advisory_warnings = _query_pinned_osv(pinned, timeout=timeout)
+        warnings.extend(advisory_warnings)
         findings.extend(osv_findings)
     return findings, warnings
 

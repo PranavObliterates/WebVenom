@@ -15,21 +15,18 @@ from ..models.finding import Finding, VulnerabilityType, Severity
 _PICKLE_MOD_DEFAULTS = ("pickle", "_pickle", "cPickle")
 _PICKLE_FUNCS_SET = frozenset(("loads", "load"))
 _YAML_FUNCS_SET = frozenset(("load", "unsafe_load"))
-_SAFE_YAML_LOADERS = ("SafeLoader", "CSafeLoader", "BaseLoader")
+_SAFE_YAML_LOADERS = frozenset(("yaml.SafeLoader", "yaml.CSafeLoader", "yaml.BaseLoader"))
 
 
-def _has_safe_yaml_loader(node: ast.Call) -> bool:
-    """Return True if yaml.load specifies a safe Loader positionally or by keyword."""
-    if len(node.args) >= 2:
-        loader_name = extract_var_name(node.args[1])
-        if any(s in loader_name for s in _SAFE_YAML_LOADERS):
-            return True
-    for kw in node.keywords:
-        if kw.arg in ("Loader", "loader"):
-            kw_name = extract_var_name(kw.value)
-            if any(s in kw_name for s in _SAFE_YAML_LOADERS):
-                return True
-    return False
+def _has_safe_yaml_loader(node: ast.Call, parsed: _ParsedSource) -> bool:
+    """Only trust exact PyYAML loader identities, never substring matches."""
+    candidates = [node.args[1]] if len(node.args) >= 2 else []
+    candidates.extend(kw.value for kw in node.keywords if kw.arg == "Loader")
+    if len(candidates) != 1:
+        return False
+    name = extract_var_name(candidates[0])
+    root = name.partition(".")[0]
+    return bool(root in parsed.sanitizer_aliases and parsed.sanitizer_allowed(name, _SAFE_YAML_LOADERS))
 
 
 def _make_pickle_finding(endpoint: str, file_path: str, line: int, code: str, call_desc: str) -> Finding:
@@ -115,7 +112,7 @@ def analyze_parsed(
                             f"{module_name}.{func_name}"
                         ))
                     elif module_name in yaml_modules and func_name in _YAML_FUNCS_SET:
-                        if func_name == "unsafe_load" or not _has_safe_yaml_loader(node):
+                        if func_name == "unsafe_load" or not _has_safe_yaml_loader(node, parsed):
                             findings.append(_make_yaml_finding(
                                 endpoint, file_path, node.lineno, parsed.get_line_text(node.lineno)
                             ))
@@ -126,7 +123,7 @@ def analyze_parsed(
                     ))
                 elif fn.id in yaml_funcs:
                     orig = yaml_funcs[fn.id]
-                    if orig == "unsafe_load" or not _has_safe_yaml_loader(node):
+                    if orig == "unsafe_load" or not _has_safe_yaml_loader(node, parsed):
                         findings.append(_make_yaml_finding(
                             endpoint, file_path, node.lineno, parsed.get_line_text(node.lineno)
                         ))

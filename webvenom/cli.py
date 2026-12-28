@@ -542,11 +542,11 @@ def main(argv=None):
                 browser=args.browser,
             )
             if args.dependencies:
-                result.findings.extend(_resolve("scan_dependency_manifests")(args.dependencies))
-                if args.osv:
-                    osv_findings, osv_warnings = _resolve("scan_osv_advisories")(args.dependencies)
-                    result.findings.extend(osv_findings)
-                    result.warnings.extend(osv_warnings)
+                from security_scanner.analyzers.a06_vulnerable_components import audit_dependencies
+                dep_findings, dep_warnings = audit_dependencies(args.dependencies, osv_lookup=args.osv)
+                result.findings.extend(dep_findings)
+                result.warnings.extend(dep_warnings)
+                result.incomplete |= bool(dep_warnings)
         except (scope_error_cls, OSError, ValueError, requests_mod.RequestException) as exc:
             if args.debug:
                 logger.exception("Remote scan failed")
@@ -561,7 +561,7 @@ def main(argv=None):
         _resolve("print_report")(result)
         _emit_optional_reports(result, args, print_sarif_msg=False, prompt_for_pdf_key=False)
         severity_cls = _resolve("Severity")
-        sys.exit(1 if any(f.severity in (severity_cls.CRITICAL, severity_cls.HIGH) for f in result.findings) else 0)
+        sys.exit(2 if result.incomplete else (1 if any(f.severity in (severity_cls.CRITICAL, severity_cls.HIGH) for f in result.findings) else 0))
 
 
 if __name__ == "__main__":

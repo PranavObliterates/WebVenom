@@ -531,6 +531,7 @@ def scan_remote_url(
             except req.RequestException as exc:
                 if url == root:
                     raise
+                result.incomplete = True
                 result.warnings.append(f"{url}: Request failed ({exc})")
                 continue
             requests_made += used
@@ -621,6 +622,7 @@ def scan_remote_url(
                     )
                     requests_made += used
                     if canary_warning:
+                        result.incomplete = True
                         result.warnings.append(f"{canary_url}: {canary_warning}")
                     elif canary_response is not None and _response_contains_canary(canary_response):
                         findings.append(_remote_finding(
@@ -687,6 +689,7 @@ def _run_authorization_checks(
     if not rules:
         return 0
     if authenticated is None:
+        result.incomplete = True
         result.warnings.append("Authorization rules configured but no authenticated login workflow was provided.")
         return 0
 
@@ -702,11 +705,13 @@ def _run_authorization_checks(
     try:
         for rule in rules:
             if budget <= 0:
+                result.incomplete = True
                 result.warnings.append("Authorization checks stopped at the request budget.")
                 return requests_used
             path = str(rule.get("path", ""))
             url = _safe_join(base_url, path, base_origin=base_origin)
             if not url:
+                result.incomplete = True
                 result.warnings.append(f"Skipped out-of-scope authorization path: {path}")
                 continue
             blocked = set(rule.get("unauthenticated_statuses", [401, 403, 302]))
@@ -719,6 +724,7 @@ def _run_authorization_checks(
             budget -= used
             requests_used += used
             if warning or anon_response is None:
+                result.incomplete = True
                 result.warnings.append(f"Authorization check failed for {path}: {warning}")
                 continue
             auth_response, warning, used = _request_limited(
@@ -728,6 +734,7 @@ def _run_authorization_checks(
             budget -= used
             requests_used += used
             if warning or auth_response is None:
+                result.incomplete = True
                 result.warnings.append(f"Authenticated authorization check failed for {path}: {warning}")
                 continue
             if (anon_response.status_code not in blocked and anon_response.status_code in expected
@@ -768,11 +775,13 @@ def _run_browser_crawl(
     authenticated: Optional[requests.Session],
 ) -> int:
     if budget <= 0:
+        result.incomplete = True
         result.warnings.append("Browser scan skipped: request budget exhausted.")
         return 0
     try:
         from playwright.sync_api import sync_playwright
     except ImportError:
+        result.incomplete = True
         result.warnings.append("Browser scan requested but Playwright is not installed; install webvenom[browser].")
         return 0
     visited = set()
@@ -872,6 +881,7 @@ def _run_browser_crawl(
 
             context.route("**/*", restrict_route)
             if not hasattr(context, "route_web_socket"):
+                result.incomplete = True
                 result.warnings.append("Browser scan skipped: WebSocket scope enforcement unavailable.")
                 return 0
             context.route_web_socket("**/*", lambda ws: ws.close())
@@ -906,9 +916,11 @@ def _run_browser_crawl(
                         )
                         queue.extend((child, depth + 1) for child in child_links)
                 except Exception as exc:
+                    result.incomplete = True
                     result.warnings.append(f"Browser navigation failed for {safe_link}: {exc}")
             result.browser_pages_tested = len(visited)
             if request_count >= budget:
+                result.incomplete = True
                 result.warnings.append("Browser request budget reached; additional browser requests were blocked.")
         except Exception as exc:
             result.incomplete = True
