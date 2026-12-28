@@ -69,13 +69,13 @@ def _call_gemini(prompt: str, key: str, timeout: int = 30) -> str:
 
     url = (
         "https://generativelanguage.googleapis.com/v1beta/"
-        f"models/gemini-2.5-flash:generateContent?key={key}"
+        "models/gemini-2.5-flash:generateContent"
     )
     payload = {"contents": [{"parts": [{"text": prompt}]}]}
     req = urllib.request.Request(
         url,
         data=json.dumps(payload).encode("utf-8"),
-        headers={"Content-Type": "application/json"},
+        headers={"Content-Type": "application/json", "x-goog-api-key": key},
     )
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         data = json.loads(resp.read().decode("utf-8"))
@@ -113,10 +113,7 @@ def generate_ai_security_summary(result: ScanResult, api_key: Optional[str] = No
     for i, f in enumerate(result.findings[:30], 1):
         finding_lines.append(
             f"{i}. [{f.severity.value}] {f.vuln_type.value}  "
-            f"endpoint={f.endpoint}  file={f.file}:{f.line}\n"
-            f"   OWASP: {f.vuln_type.owasp_category}\n"
-            f"   Code:  {f.code_snippet}\n"
-            f"   Why:   {(f.explanation or '')[:200]}"
+            f"OWASP: {f.vuln_type.owasp_category}; CWE: {f.cwe}; status: {f.status}"
         )
     finding_digest = "\n\n".join(finding_lines) or "No vulnerabilities found."
 
@@ -193,38 +190,24 @@ def generate_per_finding_analysis(
     for original_idx, finding in targets:
         prompt = f"""You are a senior application security engineer writing a security advisory for a developer.
 
-APPLICATION: {app_name}
-FILE: {finding.file}  LINE: {finding.line}
-ENDPOINT: {finding.endpoint}
 VULNERABILITY CLASS: {finding.vuln_type.value}  ({finding.vuln_type.owasp_category})
 SEVERITY: {finding.severity.value}
 DETECTION METHOD: {finding.source}
 
-DETECTED CODE SNIPPET:
-```python
-{finding.code_snippet}
-```
-
-SCANNER EXPLANATION:
-{finding.explanation or "N/A"}
-
-SCANNER'S SUGGESTED FIX (before/after):
-BEFORE: {finding.fix_before or "N/A"}
-AFTER:  {finding.fix_after or "N/A"}
+CWE: {finding.cwe}
+STATUS: {finding.status}
+No source code, endpoint, or credential data is transmitted. Give generic examples only; do not claim a verified fix.
 
 Write a concise, technically accurate developer advisory in EXACTLY these four sections.
-Every statement must be grounded in the code snippet above.
+Ground claims only in the vulnerability classification and evidence status above.
 
 ### Technical Detail
 In 3–5 sentences: explain precisely what makes this specific line of code vulnerable.
-Reference the variable names and API calls present in the snippet. Do not write
-generic advice — explain this exact code path.
+Explain the vulnerability class without inventing a code path.
 
 ### Corrected Implementation
 Provide a corrected Python code block that fixes the vulnerability while preserving
-the endpoint's intended behaviour. Use the same variable names and framework as the
-original. Show the full corrected function or the relevant lines with enough context
-to be unambiguous.
+the endpoint's intended behaviour. Use placeholder names and explicitly label the example unverified.
 
 ### Why This Fix Works
 In 2–3 sentences: explain the security property the fix introduces (e.g., query

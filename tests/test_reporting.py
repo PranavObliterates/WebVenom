@@ -326,10 +326,8 @@ class TestSARIFAndAdvisor:
         assert run["tool"]["driver"]["name"] == "WebVenom"
         assert len(run["results"]) == 3
 
-        # Synthetic "app config" with line=0 should normalize to app.py and startLine=1
-        loc = run["results"][2]["locations"][0]["physicalLocation"]
-        assert loc["artifactLocation"]["uri"] == "app.py"
-        assert loc["region"]["startLine"] == 1
+        # A configuration finding has no fabricated physical location.
+        assert run["results"][2]["locations"] == []
         assert run["results"][2]["properties"]["ruleId"] == "PYSEC-SEC-001"
 
         out_file = str(tmp_path / "report.sarif")

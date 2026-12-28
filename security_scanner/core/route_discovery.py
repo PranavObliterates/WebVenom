@@ -7,7 +7,7 @@ import tokenize
 from typing import Callable, Dict, List, Optional, Tuple
 
 
-@dataclass(slots=True)
+@dataclass
 class RouteInfo:
     """Information about a single route/endpoint."""
     path: str
@@ -16,6 +16,7 @@ class RouteInfo:
     view_function_name: str
     file_path: Optional[str] = None
     source_code: Optional[str] = None
+    source_start_line: int = 1
 
 
 _IGNORED_HTTP_METHODS = frozenset(("HEAD", "OPTIONS"))
@@ -139,6 +140,25 @@ def _extract_source_and_file(
     return res
 
 
+def _source_start_line(target, source, file_path, file_stat_cache) -> int:
+    if not source or not file_path:
+        return 1
+    unwrapped = inspect.unwrap(target)
+    code = getattr(unwrapped, "__code__", None)
+    if code is not None:
+        meta = _get_file_stat(file_path, file_stat_cache)
+        if meta and _extract_func_source_cached(file_path, *meta, code.co_firstlineno) == source:
+            return code.co_firstlineno
+    for candidate in (unwrapped, target):
+        try:
+            lines, start = inspect.getsourcelines(candidate)
+            if "".join(lines) == source:
+                return start
+        except (OSError, TypeError):
+            continue
+    return 0
+
+
 def discover_flask_routes(app, *, skip_third_party_source: bool = False) -> List[RouteInfo]:
     """Extract all routes from a Flask application.
 
@@ -174,6 +194,7 @@ def discover_flask_routes(app, *, skip_third_party_source: bool = False) -> List
             view_function_name=func_name,
             file_path=file_path,
             source_code=source,
+            source_start_line=_source_start_line(actual_func, source, file_path, file_stat_cache),
         ))
 
     return routes
@@ -234,6 +255,7 @@ def discover_django_routes(urlconf=None, *, skip_third_party_source: bool = Fals
                     view_function_name=func_name,
                     file_path=file_path,
                     source_code=source,
+                    source_start_line=_source_start_line(actual_func, source, file_path, file_stat_cache),
                 ))
 
     _walk_patterns(resolver.url_patterns)
@@ -293,6 +315,7 @@ def discover_fastapi_routes(app, *, skip_third_party_source: bool = False) -> Li
                 view_function_name=getattr(endpoint, "__name__", type(endpoint).__name__),
                 file_path=file_path,
                 source_code=source,
+                source_start_line=_source_start_line(endpoint, source, file_path, file_stat_cache),
             ))
 
     _walk_routes(getattr(app, "routes", ()))

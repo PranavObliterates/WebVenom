@@ -19,20 +19,20 @@ def _classify_secret(secret_key, *, min_len: int, django_checks: bool = False) -
         return True, None
     if isinstance(secret_key, (bytes, bytearray)):
         if len(secret_key) < min_len:
-            return True, secret_key.decode("utf-8", errors="replace")
+            return True, "[REDACTED]"
         decoded = secret_key.decode("latin-1").lower()
         if decoded in _WEAK_SECRETS_SET:
-            return True, secret_key.decode("utf-8", errors="replace")
+            return True, "[REDACTED]"
         return False, ""
     if isinstance(secret_key, str):
         secret_lower = secret_key.lower()
         if len(secret_key) < min_len or secret_lower in _WEAK_SECRETS_SET:
-            return True, secret_key
+            return True, "[REDACTED]"
         if django_checks and (
             secret_lower.startswith(_DJANGO_WEAK_PREFIXES)
             or any(w in secret_lower for w in _DJANGO_WEAK_KEYWORDS)
         ):
-            return True, secret_key
+            return True, "[REDACTED]"
     return False, ""
 
 

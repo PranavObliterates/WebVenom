@@ -503,18 +503,17 @@ def main(argv=None):
                 and (not f.rule_id or f.rule_id.upper() not in ignore_set)
             ]
 
+        threshold_val = SEVERITY_ORDER.get(str(fail_on_threshold).upper())
+        if threshold_val is None:
+            parser.error("Invalid fail_on configuration")
+        has_violating_issues = any(SEVERITY_ORDER.get(f.severity.value, 0) >= threshold_val for f in result.findings)
         if severity_filter:
             min_sev = SEVERITY_ORDER.get(str(severity_filter).upper(), 0)
             result.findings = [f for f in result.findings if SEVERITY_ORDER.get(f.severity.value, 0) >= min_sev]
 
         _resolve("print_report")(result)
-        _emit_optional_reports(result, args, print_sarif_msg=True, prompt_for_pdf_key=not args.no_ai_prompt)
+        _emit_optional_reports(result, args, print_sarif_msg=True, prompt_for_pdf_key=False)
 
-        threshold_val = SEVERITY_ORDER.get(str(fail_on_threshold).upper(), 4)
-        has_violating_issues = any(
-            SEVERITY_ORDER.get(f.severity.value, 0) >= threshold_val
-            for f in result.findings
-        )
         sys.exit(1 if has_violating_issues else 0)
 
     if args.command == "scan-url":

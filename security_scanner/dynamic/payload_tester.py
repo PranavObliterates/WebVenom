@@ -109,7 +109,7 @@ def _run_canary(client, path: str, safe_path: Optional[str] = None) -> List[Find
         explanation="A harmless canary value was reflected in the response. Review output encoding and content type.",
         fix_recommendation="Contextually escape untrusted output and return the correct content type.",
         source="DAST",
-        status="confirmed",
+        status="potential",
         rule_id="PYSEC-DAST-001",
         cwe="CWE-79",
     )]

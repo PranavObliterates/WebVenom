@@ -20,7 +20,6 @@ _SARIF_LEVEL_MAP = {
 _IGNORED_FILES = frozenset((
     "app configuration",
     "app config",
-    "settings.py",
     "(dynamic test)",
     "(passive dynamic check)",
     "HTTP response",
@@ -51,7 +50,7 @@ def generate_sarif_report(result: ScanResult) -> Dict[str, Any]:
             }
 
         raw_file = f.file
-        file_uri = raw_file if raw_file and raw_file not in _IGNORED_FILES else "app.py"
+        file_uri = raw_file if raw_file and raw_file not in _IGNORED_FILES and f.line > 0 else ""
         if "\\" in file_uri:
             file_uri = file_uri.replace("\\", "/")
 
@@ -76,7 +75,7 @@ def generate_sarif_report(result: ScanResult) -> Dict[str, Any]:
                         },
                     }
                 }
-            ],
+            ] if file_uri else [],
             "properties": {
                 "severity": sev_val,
                 "confidence": f.confidence,

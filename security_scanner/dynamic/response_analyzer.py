@@ -124,7 +124,8 @@ def check_cookie_security(response_headers: Mapping, endpoint: str) -> List[Find
             for part in parts[1:]
             if part.strip()
         }
-        cookie_preview = f"{set_cookie[:70]}..." if len(set_cookie) > 70 else set_cookie
+        cookie_name = parts[0].split("=", 1)[0].strip()
+        cookie_preview = f"{cookie_name}=[REDACTED]"
 
         if "httponly" not in attrs:
             findings.append(Finding(

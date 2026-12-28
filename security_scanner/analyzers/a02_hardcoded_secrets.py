@@ -40,7 +40,7 @@ _URL_VAR_SUFFIXES = ("_url", "_uri", "_endpoint")
 def _make_finding(endpoint: str, file_path: str, line: int, code: str, var_name: str, value: str) -> Finding:
     is_weak = value.lower() in WEAK_VALUES
     severity = Severity.HIGH if is_weak else Severity.MEDIUM
-    preview = f"{value[:20]}..." if len(value) > 20 else value
+    preview = "[REDACTED]"
     env_name = var_name.rsplit(".", 1)[-1].upper()
     return Finding(
         vuln_type=VulnerabilityType.HARDCODED_SECRET,
@@ -48,7 +48,7 @@ def _make_finding(endpoint: str, file_path: str, line: int, code: str, var_name:
         endpoint=endpoint,
         file=file_path,
         line=line,
-        code_snippet=code,
+        code_snippet=f'{var_name} = "[REDACTED]"',
         explanation=(
             f"Variable '{var_name}' appears to contain a hardcoded secret "
             f"(value: '{preview}'). Hardcoded credentials can be "
@@ -57,7 +57,7 @@ def _make_finding(endpoint: str, file_path: str, line: int, code: str, var_name:
             f"be moved to environment variables or a secrets manager."
         ),
         fix_recommendation="Use environment variables instead of hardcoded secrets.",
-        fix_before=f'{var_name} = "{value}"',
+        fix_before=f'{var_name} = "[REDACTED]"',
         fix_after=f'import os\n{var_name} = os.environ.get("{env_name}")',
         reference="https://owasp.org/www-community/vulnerabilities/Use_of_hard-coded_password",
         source="SAST",

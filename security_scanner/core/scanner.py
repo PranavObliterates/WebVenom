@@ -63,8 +63,8 @@ def _run_passive_response_checks(
     debug_enabled: bool = False,
 ) -> None:
     """Inspect headers, cookies, and hardening on the first reachable GET-capable route."""
-    candidate_routes = [r for r in routes if not r.methods or "GET" in r.methods] or routes
-    for route in candidate_routes[:3]:
+    candidate_routes = [r for r in routes if not r.methods or "GET" in r.methods]
+    for route in candidate_routes:
         try:
             clean_path = _safe_path(route.path)
             response = client.get(clean_path)
@@ -73,7 +73,6 @@ def _run_passive_response_checks(
             result.findings.extend(check_cookie_security(headers, route.path))
             result.findings.extend(check_response_hardening(headers, route.path))
             result.routes_tested += 1
-            break
         except Exception as exc:
             result.warnings.append(f"DAST response check skipped for {route.path}: {exc}")
             if debug_enabled:
@@ -148,17 +147,18 @@ def scan_app(
         if _is_third_party_path(fp):
             continue
 
+        route_started = time.perf_counter() if debug_enabled else 0.0
+        route_findings = analyze_route(route.path, fp or "unknown", src)
+        for finding in route_findings:
+            if finding.line > 0:
+                finding.line = finding.line + route.source_start_line - 1 if route.source_start_line else 0
+        findings_extend(route_findings)
         if debug_enabled:
-            route_started = time.perf_counter()
-            route_findings = analyze_route(route.path, fp or "unknown", src)
-            findings_extend(route_findings)
             logger.debug(
                 "Analyzed route %s with 11 rules in %.3fs",
                 route.path,
                 time.perf_counter() - route_started,
             )
-        else:
-            findings_extend(analyze_route(route.path, fp or "unknown", src))
 
     # Step 3: Global configuration checks
     if detected_framework == "flask":
@@ -261,7 +261,7 @@ def _deduplicate(findings: List[Finding]) -> List[Finding]:
     unique = []
     append = unique.append
     for f in findings:
-        key = (f.vuln_type, f.endpoint, f.line, f.code_snippet, f.source, f.rule_id)
+        key = (f.vuln_type, f.endpoint, f.file, f.line, f.code_snippet, f.source, f.rule_id)
         if key not in seen:
             seen_add(key)
             append(f)

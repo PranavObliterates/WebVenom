@@ -169,7 +169,10 @@ def _safe_join(
         return None
 
     host = parsed.hostname.rstrip(".").lower()
-    port = parsed.port or (443 if parsed.scheme == "https" else 80)
+    try:
+        port = parsed.port or (443 if parsed.scheme == "https" else 80)
+    except ValueError:
+        return None
     try:
         origin_base = base_origin if base_origin is not None else _origin(base)
     except ScopeError:
@@ -359,18 +362,18 @@ def _request_limited(
 
         parsed_url = urlparse(current_url)
         validated_origin = _validate_parsed_private_url(parsed_url)
+        if base_origin is not None and validated_origin != base_origin:
+            return None, "Request left the original target origin.", requests_used
         if debug_enabled:
             log_url = f"{parsed_url.scheme}://{parsed_url.netloc}{parsed_url.path}"
             request_started = time.monotonic()
             logger.debug("Requesting %s", log_url)
 
-        response = session.get(
-            current_url,
-            timeout=timeout,
-            allow_redirects=False,
-            stream=True,
-        )
         requests_used += 1
+        try:
+            response = session.get(current_url, timeout=timeout, allow_redirects=False, stream=True)
+        except _get_requests().RequestException:
+            return None, "HTTP request failed.", requests_used
 
         if debug_enabled:
             logger.debug(
@@ -391,7 +394,11 @@ def _request_limited(
             current_url = next_url
             continue
 
-        body_bytes = _read_bounded_bytes(response, MAX_BODY_BYTES)
+        try:
+            body_bytes = _read_bounded_bytes(response, MAX_BODY_BYTES)
+        except _get_requests().RequestException:
+            response.close()
+            return None, "HTTP response read failed.", requests_used
         if body_bytes is None:
             return None, "Response exceeded the configured 1 MB inspection limit.", requests_used
         response._content = body_bytes
@@ -680,16 +687,18 @@ def _run_authorization_checks(
                 result.warnings.append(f"Authenticated authorization check failed for {path}: {warning}")
                 continue
             result.routes_tested += 2
-            if anon_response.status_code not in blocked and auth_response.status_code in expected:
+            if (anon_response.status_code not in blocked and anon_response.status_code in expected
+                    and auth_response.status_code in expected):
                 findings.append(_remote_finding(
                     VulnerabilityType.SENSITIVE_DATA_EXPOSURE,
                     Severity.HIGH,
                     url,
                     "PYSEC-AUTHZ-001",
                     "CWE-862",
-                    "An explicitly protected route was accessible without authentication while the authenticated workflow succeeded.",
+                    "Anonymous and authenticated responses both matched configured success statuses; verify protected content and identity before confirming access control failure.",
                     f"anonymous={anon_response.status_code}, authenticated={auth_response.status_code}",
                     "Enforce authorization on the server for this resource and verify the user's role before returning data.",
+                    status="potential",
                 ))
         return requests_used
     finally:
@@ -786,7 +795,11 @@ def _run_browser_crawl(
                 except ScopeError:
                     route.abort()
 
-            page.route("**/*", restrict_route)
+            context.route("**/*", restrict_route)
+            if not hasattr(context, "route_web_socket"):
+                result.warnings.append("Browser scan skipped: WebSocket scope enforcement unavailable.")
+                return
+            context.route_web_socket("**/*", lambda ws: ws.close())
             root_probe = root + ("&" if "?" in root else "?") + "pysecure_browser=" + CANARY
             page.goto(root_probe, wait_until="domcontentloaded", timeout=int(timeout * 1000))
             visited.add(urlunparse((*urlparse(root)[:4], "", "")))
