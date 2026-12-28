@@ -354,3 +354,7 @@ Distributed under the MIT License. See [LICENSE](LICENSE) for details.
 SQL-like construction is a medium-severity review candidate; tainted inputs to recognized SQL execution APIs receive a separate critical potential finding. Receiver resolution remains heuristic. No finding is a guarantee of exploitability.
 
 Lockfile versions from Pipfile.lock, poetry.lock and uv.lock participate in opt-in OSV lookup; this does not establish the installed environment or dependency reachability. Authorization rules can specify a login `success_marker` and a `protected_marker` in both response bodies; results remain potential. No independent identity proof is implied. Browser mode should run inside an isolated, egress-restricted environment; Chromium routing is not an operating-system security boundary.
+
+### Browser and identity qualification
+
+Browser resources are fetched through a bounded private-origin GET/HEAD transport; redirects, POST and WebSockets are blocked. Decoded resources above 1 MiB are discarded. Browser authentication cookies are a read-only snapshot (server cookie updates are not replayed). The CI qualification uses loopback servers and repeats the browser checks in a network namespace with no default route. This is not a general production sandbox. An optional `login.identity` object (`path`, `marker`, optional `status`) checks that a declared marker appears in the authenticated response but not in a separate anonymous session; both requests count toward the budget. Authorization remains a potential finding even with marker evidence.

@@ -315,6 +315,34 @@ def _auth_session(
         finally:
             response.close()
         session.webvenom_login_marker_observed = bool(login.get("success_marker"))
+        session.webvenom_identity_verified = False
+        session.webvenom_auth_requests = 1 + int(bool(csrf))
+        identity = login.get("identity")
+        if identity is not None:
+            if not isinstance(identity, dict) or not isinstance(identity.get("marker"), str) or not identity["marker"]:
+                raise ValueError("Identity check requires an explicit nonempty marker.")
+            identity_url = _safe_join(base_url, str(identity.get("path", "")), base_origin=base_origin)
+            if not identity_url:
+                raise ValueError("Identity check must remain within the target origin.")
+            expected_status = identity.get("status", 200)
+            if type(expected_status) is not int or not 200 <= expected_status < 300:
+                raise ValueError("Identity status must be an HTTP success code.")
+            marker_bytes = identity["marker"].encode("utf-8")
+            with req.Session() as guest:
+                guest.trust_env = False
+                observations = []
+                for client in (guest, session):
+                    wait_for_slot()
+                    with client.get(identity_url, timeout=timeout, allow_redirects=False, stream=True) as check:
+                        body = _read_bounded_bytes(check, MAX_BODY_BYTES)
+                        if body is None:
+                            raise ValueError("Identity response exceeded the inspection limit.")
+                        observations.append((check.status_code, marker_bytes in body))
+                    session.webvenom_auth_requests += 1
+            anonymous_observation, authenticated_observation = observations
+            if anonymous_observation[1] or authenticated_observation != (expected_status, True):
+                raise ValueError("Identity marker did not distinguish authenticated and anonymous sessions.")
+            session.webvenom_identity_verified = True
         return session
     except Exception:
         session.close()
@@ -461,7 +489,9 @@ def scan_remote_url(
     login_config = auth_config.get("login", {})
     if login_config and not isinstance(login_config, dict):
         raise ValueError("Authentication 'login' must be an object.")
-    if login_config and (1 + int(bool(login_config.get("csrf")))) > max_requests:
+    auth_budget = (1 + int(bool(login_config.get("csrf"))) +
+                   2 * int(login_config.get("identity") is not None)) if login_config else 0
+    if auth_budget > max_requests:
         raise ValueError("Request budget is too small for the configured authentication workflow.")
 
     req = _get_requests()
@@ -476,7 +506,7 @@ def scan_remote_url(
         findings: List[Finding] = []
         forms: List[Dict[str, object]] = []
         last_request = [0.0]
-        requests_made = int(authenticated is not None) + int(bool(login_config.get("csrf"))) if login_config else 0
+        requests_made = getattr(authenticated, "webvenom_auth_requests", 0)
         result = ScanResult(app_name=f"remote:{origin[1]}")
         logger.debug(
             "Starting private-target scan of %s (page limit=%d, depth=%d, request budget=%d)",
@@ -660,8 +690,9 @@ def _run_authorization_checks(
         result.warnings.append("Authorization rules configured but no authenticated login workflow was provided.")
         return 0
 
-    if not getattr(authenticated, "webvenom_login_marker_observed", False):
-        result.warnings.append("Login success marker not configured; authorization results are potential only.")
+    identity_verified = getattr(authenticated, "webvenom_identity_verified", False)
+    if not identity_verified:
+        result.warnings.append("Independent session identity marker not verified; authorization results are potential only.")
     owns_anon = anonymous is None
     if anonymous is None:
         anonymous = _get_requests().Session()
@@ -712,7 +743,9 @@ def _run_authorization_checks(
                     url,
                     "PYSEC-AUTHZ-001",
                     "CWE-862",
-                    "Anonymous and authenticated responses both matched configured success statuses; verify protected content and identity before confirming access control failure.",
+                    ("Configured session identity was independently distinguished, and both responses contained the declared protected marker; review its sensitivity."
+                     if identity_verified and marker else
+                     "Anonymous and authenticated responses both matched configured success statuses; verify protected content and identity before confirming access control failure."),
                     f"anonymous={anon_response.status_code}, authenticated={auth_response.status_code}",
                     "Enforce authorization on the server for this resource and verify the user's role before returning data.",
                     status="potential",
@@ -748,8 +781,10 @@ def _run_browser_crawl(
     root_host = urlparse(root).hostname
     with sync_playwright() as playwright:
         browser = None
+        transport = _get_requests().Session()
+        transport.trust_env = False
         try:
-            browser = playwright.chromium.launch(headless=True)
+            browser = playwright.chromium.launch(headless=True, args=["--disable-background-networking"])
             context = browser.new_context(service_workers="block")
             page = context.new_page()
             last_request = [0.0]
@@ -806,15 +841,30 @@ def _run_browser_crawl(
                         if wait > 0:
                             time.sleep(wait)
                         last_request[0] = time.monotonic()
-                        # Do not let the browser follow an unchecked redirect.
-                        response = route.fetch(max_redirects=0, timeout=int(timeout * 1000))
-                        try:
-                            if 300 <= response.status < 400:
+                        # Stream and bound decoded bytes before handing any body
+                        # to Chromium. Browser cookies are a read-only snapshot;
+                        # response cookie updates are deliberately not replayed.
+                        excluded_request = {"host", "content-length", "connection", "transfer-encoding", "accept-encoding"}
+                        headers = {k: v for k, v in route.request.all_headers().items()
+                                   if k.lower() not in excluded_request}
+                        transport.cookies.clear()
+                        with transport.request(route.request.method, route.request.url,
+                                               headers=headers, timeout=timeout,
+                                               allow_redirects=False, stream=True) as response:
+                            if 300 <= response.status_code < 400:
                                 route.abort()
-                            else:
-                                route.fulfill(response=response)
-                        finally:
-                            response.dispose()
+                                return
+                            body = _read_bounded_bytes(response, MAX_BODY_BYTES)
+                            if body is None:
+                                result.incomplete = True
+                                result.warnings.append("Browser resource exceeded the 1 MB inspection limit; blocked.")
+                                route.abort()
+                                return
+                            excluded_response = {"content-encoding", "content-length", "transfer-encoding",
+                                                 "connection", "set-cookie"}
+                            safe_headers = {k: v for k, v in response.headers.items()
+                                            if k.lower() not in excluded_response}
+                            route.fulfill(status=response.status_code, headers=safe_headers, body=body)
                     else:
                         route.abort()
                 except Exception:
@@ -861,10 +911,12 @@ def _run_browser_crawl(
             if request_count >= budget:
                 result.warnings.append("Browser request budget reached; additional browser requests were blocked.")
         except Exception as exc:
-            result.warnings.append(f"Browser scan failed: {exc}")
+            result.incomplete = True
+            result.warnings.append(f"Browser scan failed: {type(exc).__name__}")
         finally:
             if browser is not None:
                 browser.close()
+            transport.close()
     return request_count
 
 

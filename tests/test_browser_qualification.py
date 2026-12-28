@@ -80,3 +80,37 @@ def test_browser_budget_scope_redirect_and_mutation():
     assert not outside
     assert all(method == "GET" for method, _ in observed)
     assert len(observed) == result.requests_attempted <= 5
+
+def test_browser_decoded_resource_limit():
+    pytest.importorskip("playwright")
+    import gzip
+    import warnings
+
+    class Target(BaseHTTPRequestHandler):
+        def do_GET(self):
+            if urlparse(self.path).path == "/large":
+                body = gzip.compress(b"A" * (1024 * 1024 + 1))
+                self.send_response(200)
+                self.send_header("Content-Encoding", "gzip")
+                self.send_header("Content-Type", "application/octet-stream")
+            else:
+                body = b'<html><img src="/large"><div>bounded</div></html>'
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *args):
+            pass
+
+    with warnings.catch_warnings():
+        with server(Target) as (_, target_url):
+            result = scan_remote_url(target_url, max_pages=1, max_depth=0,
+                                     max_requests=5, delay=0.1, browser=True)
+    if not result.browser_pages_tested and os.environ.get("WEBVENOM_REQUIRE_BROWSER") != "1":
+        pytest.skip("Optional Chromium unavailable")
+    assert result.browser_pages_tested == 1, result.warnings
+    assert result.incomplete
+    assert any("Browser resource exceeded" in warning for warning in result.warnings)
+    assert result.requests_attempted <= 5
