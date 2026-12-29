@@ -115,6 +115,45 @@ def analyze_access_control(parsed, endpoint, file_path):
             emit(create, "WV-A01-TEMPDIR-001", "CWE-379", "explicit-insecure-temp-directory",
                  "A temporary-file helper uses the same literal directory immediately after chmod grants other users write and search permissions without the sticky bit. Effective permissions and runtime reachability are not established.",
                  "Use a private service-owned temporary directory and verify its effective permissions and ownership.")
+    # Exclusive creation of a sensitive-named file under an explicitly
+    # permissive POSIX umask. Avoid guessing inherited process settings,
+    # existing file permissions, custom openers or intervening calls.
+    for scope in ast.walk(parsed.tree):
+        if not isinstance(scope, (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        for before, after in zip(scope.body, scope.body[1:]):
+            if not isinstance(before, ast.Expr) or not isinstance(before.value, ast.Call):
+                continue
+            mask_call = before.value
+            if (not imported(mask_call.func, "os.umask") or len(mask_call.args) != 1
+                    or mask_call.keywords):
+                continue
+            mask = literal(mask_call.args[0])
+            if type(mask) is not int or not 0 <= mask <= 0o777 or not (0o006 & ~mask):
+                continue
+            if isinstance(after, ast.With) and len(after.items) == 1:
+                create = after.items[0].context_expr
+            elif isinstance(after, (ast.Expr, ast.Assign, ast.AnnAssign)):
+                create = after.value
+            else:
+                continue
+            if not isinstance(create, ast.Call) or len(create.args) != 2 or create.keywords:
+                continue
+            name = extract_var_name(create.func)
+            if not (imported(create.func, "builtins.open", "io.open")
+                    or (name == "open" and "open" not in parsed.sanitizer_aliases
+                        and parsed.sanitizer_allowed("open", frozenset({"open"})))):
+                continue
+            path = private_path(create.args[0])
+            raw_path = literal(create.args[0])
+            mode = literal(create.args[1])
+            if (path is None or not isinstance(raw_path, str) or "\x00" in raw_path
+                    or "\\" in raw_path or ".." in path.parts
+                    or mode not in ("x", "xb", "xt")):
+                continue
+            emit(create, "WV-A01-DEFAULTPERM-001", "CWE-276", "permissive-sensitive-file-default",
+                 "Exclusive creation of a sensitive-named file follows an explicit umask permitting other-user read or write under ordinary POSIX creation defaults. Actual file permissions and sensitivity are not established.",
+                 "Use explicit restrictive creation permissions or a restrictive service umask and verify effective ownership and ACLs.")
     # An explicitly unrestricted tar extraction can resolve archive links outside
     # the destination. Restrict to a resolved context manager and its first
     # statement; do not guess the identity of arbitrary extractall methods.

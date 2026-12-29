@@ -78,12 +78,53 @@ def test_insecure_temp_directory_negative_or_ambiguous(source):
     assert not any(f.rule_id == TEMP_RULE for f in analyze_route("/", "app.py", source))
 
 
+
+DEFAULTPERM = "import os as system\nsystem.umask(0o022)\nwith open('/fixture/private/credentials.json', 'x') as handle:\n    pass"
+DEFAULT_RULE = "WV-A01-DEFAULTPERM-001"
+
+
+@pytest.mark.parametrize("source", [
+    DEFAULTPERM,
+    "from os import umask\nfrom io import open as create\numask(0)\nhandle = create('private.key', 'xb')",
+    "import os\nimport builtins as bi\nos.umask(0o004)\nbi.open('.env', 'xt')",
+])
+def test_default_permissions_positive(source):
+    matches = [f for f in analyze_route("/", "app.py", source) if f.rule_id == DEFAULT_RULE]
+    assert len(matches) == 1
+    assert matches[0].cwe == "CWE-276" and matches[0].status == "potential"
+    assert category_for(matches[0], "2025").startswith("A01:2025")
+    assert category_for(matches[0], "2021").startswith("A01:2021")
+
+
+@pytest.mark.parametrize("source", [
+    DEFAULTPERM.replace("0o022", "0o077"),
+    DEFAULTPERM.replace("0o022", "0o006"),
+    DEFAULTPERM.replace("0o022", "mask"),
+    DEFAULTPERM.replace("0o022", "True"),
+    DEFAULTPERM.replace("0o022", "0o1000"),
+    DEFAULTPERM.replace("credentials.json", "public.txt"),
+    DEFAULTPERM.replace("'x'", "'w'"),
+    DEFAULTPERM.replace("'x'", "'r'"),
+    DEFAULTPERM.replace("'x'", "'x', opener=custom"),
+    DEFAULTPERM.replace("'x'", "'x', **options"),
+    DEFAULTPERM.replace("with open", "open = custom\nwith open"),
+    DEFAULTPERM.replace("system.umask", "system = custom\nsystem.umask"),
+    DEFAULTPERM.replace("with open", "system.umask(0o077)\nwith open"),
+    DEFAULTPERM.replace("with open", "unknown()\nwith open"),
+    DEFAULTPERM.replace("import os as system", "import other as system"),
+    DEFAULTPERM.replace("'/fixture/private/credentials.json'", "path"),
+    DEFAULTPERM.replace("/fixture/private/", "/fixture/../private/"),
+])
+def test_default_permissions_negative_or_ambiguous(source):
+    assert not any(f.rule_id == DEFAULT_RULE for f in analyze_route("/", "app.py", source))
+
+
 def test_all_formats_and_coverage(tmp_path, monkeypatch):
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     source = tmp_path / "app.py"
-    source.write_text(TAR + "\nfrom flask import send_file\nsend_file('credentials.json')\n# token: " + MARKER + "\n" + TEMPDIR, encoding="utf-8")
+    source.write_text(TAR + "\nfrom flask import send_file\nsend_file('credentials.json')\n# token: " + MARKER + "\n" + TEMPDIR + "\n" + DEFAULTPERM.replace("system", "mask_os"), encoding="utf-8")
     result = scan_source(str(source))
-    expected = {"WV-A01-SENDPRIVATE-001", "WV-A01-TARLINK-001", "WV-A01-COMMENT-001", TEMP_RULE}
+    expected = {"WV-A01-SENDPRIVATE-001", "WV-A01-TARLINK-001", "WV-A01-COMMENT-001", TEMP_RULE, DEFAULT_RULE}
     assert expected <= {f.rule_id for f in result.findings}
     data = generate_json_report(result)
     html = generate_html_report(result)
@@ -96,10 +137,10 @@ def test_all_formats_and_coverage(tmp_path, monkeypatch):
         for rule in expected:
             assert rule in output
     rows = {r["cwe"]: r for r in cwe_coverage(result)}
-    for cwe in ("CWE-59", "CWE-552", "CWE-615", "CWE-379"):
+    for cwe in ("CWE-59", "CWE-552", "CWE-615", "CWE-379", "CWE-276"):
         assert rows[cwe]["state"] == "attempted" and rows[cwe]["findings"] == 1
     historical = {22, 59, 200, 219, 352, 377, 548, 552, 601, 615, 732, 862, 918, 1275}
     available = {int(r["cwe"].split("-")[1]) for r in rows.values()
                  if r["category"].startswith("A01:2025") and r["candidate_modes"]}
-    assert historical | {379} <= available
-    assert all(r["category"].startswith("A01:2025") for r in coverage_matrix(result) if r["cwe"] in ("CWE-59", "CWE-552", "CWE-615", "CWE-379"))
+    assert historical | {379, 276} <= available
+    assert all(r["category"].startswith("A01:2025") for r in coverage_matrix(result) if r["cwe"] in ("CWE-59", "CWE-552", "CWE-615", "CWE-379", "CWE-276"))
