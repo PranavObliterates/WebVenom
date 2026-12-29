@@ -83,6 +83,81 @@ def analyze_access_control(parsed, endpoint, file_path):
             emit(node, "WV-A01-TEMP-001", "CWE-377", "non-atomic-tempfile-name",
                  "tempfile.mktemp returns a name without atomically reserving it; subsequent use may be unsafe.",
                  "Create temporary files atomically with mkstemp or NamedTemporaryFile and manage cleanup.")
+    # A small explicit source catalogue; never inspect the process environment.
+    def secret_source(node):
+        keys = {"SECRET_KEY", "API_KEY", "DATABASE_PASSWORD", "DB_PASSWORD", "JWT_SECRET"}
+        if isinstance(node, ast.Call):
+            return (imported(node.func, "os.getenv", "os.environ.get")
+                    and len(node.args) == 1 and not node.keywords
+                    and isinstance(literal(node.args[0]), str) and literal(node.args[0]) in keys)
+        if isinstance(node, ast.Subscript):
+            return (imported(node.value, "os.environ")
+                    and isinstance(literal(node.slice), str) and literal(node.slice) in keys)
+        return False
+
+    # Restrict response candidates to explicit return of a resolved JSON helper.
+    for node in ast.walk(parsed.tree):
+        if not isinstance(node, ast.Return) or not isinstance(node.value, ast.Call):
+            continue
+        call = node.value
+        if not imported(call.func, "flask.jsonify"):
+            continue
+        values = []
+        if not call.args and call.keywords and all(kw.arg is not None for kw in call.keywords):
+            values = [kw.value for kw in call.keywords]
+        elif len(call.args) == 1 and not call.keywords and isinstance(call.args[0], ast.Dict):
+            mapping = call.args[0]
+            labels = [literal(key) for key in mapping.keys]
+            if all(isinstance(key, str) for key in labels) and len(set(labels)) == len(labels):
+                values = mapping.values
+        if any(secret_source(value) for value in values):
+            emit(call, "WV-A01-RESPSECRET-001", "CWE-201", "environment-secret-json-response",
+                 "A returned JSON response directly includes a value from a sensitive-named environment entry. Actual value, recipient and authorization are unverified.",
+                 "Exclude secret configuration values from response schemas and verify recipient-specific disclosure policy.")
+
+    # One direct write through a resolved open context, with no intervening
+    # operations. Exclude sensitive filenames already handled by CWE-219.
+    for node in ast.walk(parsed.tree):
+        if not isinstance(node, ast.With) or len(node.items) != 1 or len(node.body) != 1:
+            continue
+        item = node.items[0]
+        call = item.context_expr
+        if (not isinstance(call, ast.Call) or len(call.args) != 2 or call.keywords
+                or not isinstance(item.optional_vars, ast.Name)):
+            continue
+        name = extract_var_name(call.func)
+        if not (imported(call.func, "builtins.open", "io.open")
+                or (name == "open" and "open" not in parsed.sanitizer_aliases
+                    and parsed.sanitizer_allowed("open", frozenset({"open"})))):
+            continue
+        raw, mode = map(literal, call.args)
+        if (not isinstance(raw, str) or "\\" in raw or "\x00" in raw
+                or mode not in ("w", "wt", "x", "xt", "a", "at")):
+            continue
+        path = PurePosixPath(raw)
+        if (".." in path.parts or path.name.lower() in _PRIVATE
+                or not _PUBLIC.intersection(part.lower() for part in path.parts[:-1])):
+            continue
+        local = item.optional_vars.id
+        if any(
+            (isinstance(n, ast.Name) and n.id == local and isinstance(n.ctx, (ast.Store, ast.Del))
+             and n is not item.optional_vars)
+            or (isinstance(n, ast.arg) and n.arg == local)
+            or (isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and n.name == local)
+            or (isinstance(n, ast.alias) and (n.asname or n.name.split(".")[0]) == local)
+            for n in ast.walk(parsed.tree)
+        ):
+            continue
+        statement = node.body[0]
+        if not isinstance(statement, ast.Expr) or not isinstance(statement.value, ast.Call):
+            continue
+        write = statement.value
+        if (extract_var_name(write.func) == local + ".write" and len(write.args) == 1
+                and not write.keywords and secret_source(write.args[0])):
+            emit(write, "WV-A01-PUBLICSECRET-001", "CWE-538", "environment-secret-public-file",
+                 "A sensitive-named environment entry is written directly into a file under a conventional public directory. Actual value and external accessibility are unverified.",
+                 "Keep sensitive values out of public files and verify document-root and access configuration.")
+
     # Only adjacent, straight-line statements in a module or function qualify.
     # An explicit chmod is stronger evidence than mkdir's requested mode,
     # which can be masked by umask. No directory is inspected or created.

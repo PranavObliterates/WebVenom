@@ -63,3 +63,21 @@ Adds `WV-A01-RELATIVE-001` and `WV-A01-ABSOLUTE-001` for explicit insufficient g
 | 65 | On an isolated Windows NTFS fixture, use two distinct disposable directories on the same volume, a protected synthetic marker and a test-owned hard-link entry where fixture policy permits. Confirm file identity/link count and intended access policy; verify normal permitted reads and denial of the protected marker through the link using the service identity. Never link to real protected files. Record an explicit environment limitation if NTFS/permissions prevent the fixture. Path canonicalization alone cannot establish hard-link identity or policy; no generic web-only detector. |
 
 Manual entries remain unsupported in automated reports. Next: verify exact-commit CI, repair failures, then assess remaining exposure and authorization entries. Do not begin A02.
+
+### Fifth batch — verified
+
+Code revision `552fcbab4b6134b9b1d35ae42600371d1ba7826e`: [CI 52447192581](https://github.com/PranavObliterates/WebVenom/actions/runs/52447192581), all six jobs passed. Python 3.12: 330 passed, 4 skipped in 9.41s; eighteen new path guard cases and four-format integration passed. Browser: 14 passed; loopback repeat: 4 passed. Validated 18/40 candidates, nine manual dispositions, thirteen undispositioned.
+
+### Sixth batch — CWE-201 and CWE-538 (pending exact-commit CI)
+
+Adds `WV-A01-RESPSECRET-001` for direct sensitive-named environment values in a returned Flask JSON response and `WV-A01-PUBLICSECRET-001` for direct writes of such values through a resolved Python open context into conventional public directories. Explicit small key catalogue only; no environment reads, target execution, real secrets, or filesystem operations. Excludes unknown bindings, transformed values, ambiguous dict entries, custom openers, nonpublic directory names and CWE-219 sensitive filename overlap. Four positives, nineteen negative/ambiguous controls, both editions, four-format reporting. Actual secret existence, recipient policy and external file access not established. References: https://cwe.mitre.org/data/definitions/201.html and https://cwe.mitre.org/data/definitions/538.html. Expected 20/40; validated remains 18/40 until exact-commit CI passes.
+
+Additional manual dispositions (not automated coverage):
+
+| CWE | Protocol and remaining gap |
+|---|---|
+| 359 | Define a privacy field/recipient matrix; use two synthetic subjects with distinct markers and a separate reviewer identity. Inspect each authorized export/response against the matrix; confirm unrelated subjects' markers are absent, including nested fields. No real personal data. Legal and contextual privacy policy is not inferable from names alone. |
+| 540 | Inventory source and build artifacts intended for distribution, using synthetic confidential markers representing noncredential business information. Inspect local fixture source bundles and their authorized access matrix; verify the marker is absent from unintended distributions. Existing credential and comment checks do not establish confidential business content or source distribution rights. |
+| 402 | Define which resources may cross a trust boundary; use synthetic resource markers and a local controlled recipient. Verify only approved fields/resources arrive, including metadata and attachments; compare both sending and receiving identities to declared policy. No external services or actual private resources. Trust-boundary and recipient policies cannot be inferred reliably from generic transport calls. |
+
+Next: verify exact revision, repair failures, then assess remaining A01 CWE-424/425/441/497/566/668/749/922. Manual entries remain unsupported in automated reports. Do not advance to A02.

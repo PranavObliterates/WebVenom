@@ -162,12 +162,59 @@ def test_specific_path_guard_negative_or_ambiguous(source):
     assert not any(f.rule_id in PATH_RULES for f in analyze_route("/", "app.py", source))
 
 
+
+RESPONSE_SECRET = "import os as config_os\nfrom flask import jsonify as reply\ndef view():\n    return reply(value=config_os.getenv('SECRET_KEY'))"
+PUBLIC_SECRET = "import os as config_os\nwith open('static/settings.txt', 'w') as public_handle:\n    public_handle.write(config_os.environ['API_KEY'])"
+EXPOSURE_RULES = {"WV-A01-RESPSECRET-001", "WV-A01-PUBLICSECRET-001"}
+
+
+@pytest.mark.parametrize("source,rule,cwe", [
+    (RESPONSE_SECRET, "WV-A01-RESPSECRET-001", "CWE-201"),
+    (RESPONSE_SECRET.replace("value=config_os.getenv('SECRET_KEY')", "{'value': config_os.environ.get('DB_PASSWORD')}"),
+     "WV-A01-RESPSECRET-001", "CWE-201"),
+    (PUBLIC_SECRET, "WV-A01-PUBLICSECRET-001", "CWE-538"),
+    (PUBLIC_SECRET.replace("config_os.environ['API_KEY']", "config_os.getenv('JWT_SECRET')"),
+     "WV-A01-PUBLICSECRET-001", "CWE-538"),
+])
+def test_explicit_secret_exposure_positive(source, rule, cwe):
+    matches = [f for f in analyze_route("/", "app.py", source) if f.rule_id in EXPOSURE_RULES]
+    assert len(matches) == 1 and matches[0].rule_id == rule
+    assert matches[0].cwe == cwe and matches[0].status == "potential"
+    assert category_for(matches[0], "2025").startswith("A01:2025")
+    assert category_for(matches[0], "2021").startswith("A01:2021")
+
+
+@pytest.mark.parametrize("source", [
+    RESPONSE_SECRET.replace("SECRET_KEY", "DISPLAY_NAME"),
+    RESPONSE_SECRET.replace("config_os.getenv('SECRET_KEY')", "'redacted'"),
+    RESPONSE_SECRET.replace("config_os.getenv('SECRET_KEY')", "redact(config_os.getenv('SECRET_KEY'))"),
+    RESPONSE_SECRET.replace("from flask import", "from other import"),
+    RESPONSE_SECRET.replace("def view():", "reply = custom\ndef view():"),
+    RESPONSE_SECRET.replace("def view():", "config_os = custom\ndef view():"),
+    RESPONSE_SECRET.replace("return reply", "reply"),
+    RESPONSE_SECRET.replace("value=config_os.getenv('SECRET_KEY')", "**options"),
+    RESPONSE_SECRET.replace("value=config_os.getenv('SECRET_KEY')", "{'v': config_os.getenv('SECRET_KEY'), 'v': 'redacted'}"),
+    PUBLIC_SECRET.replace("static/", "private/"),
+    PUBLIC_SECRET.replace("settings.txt", "credentials.json"),
+    PUBLIC_SECRET.replace("'w'", "'r'"),
+    PUBLIC_SECRET.replace("'w'", "'w', opener=custom"),
+    PUBLIC_SECRET.replace("config_os.environ['API_KEY']", "redact(config_os.environ['API_KEY'])"),
+    PUBLIC_SECRET.replace("API_KEY", "LANGUAGE"),
+    PUBLIC_SECRET.replace("with open", "open = custom\nwith open"),
+    PUBLIC_SECRET.replace("    public_handle.write", "    public_handle = other\n    public_handle.write"),
+    PUBLIC_SECRET.replace("static/", "static/../private/"),
+    PUBLIC_SECRET.replace("import os as config_os", "import other as config_os"),
+])
+def test_explicit_secret_exposure_negative_or_ambiguous(source):
+    assert not any(f.rule_id in EXPOSURE_RULES for f in analyze_route("/", "app.py", source))
+
+
 def test_all_formats_and_coverage(tmp_path, monkeypatch):
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     source = tmp_path / "app.py"
-    source.write_text(TAR + "\nfrom flask import send_file\nsend_file('credentials.json')\n# token: " + MARKER + "\n" + TEMPDIR + "\n" + DEFAULTPERM.replace("system", "mask_os") + "\n" + RELATIVE + "\n" + ABSOLUTE, encoding="utf-8")
+    source.write_text(TAR + "\nfrom flask import send_file\nsend_file('credentials.json')\n# token: " + MARKER + "\n" + TEMPDIR + "\n" + DEFAULTPERM.replace("system", "mask_os") + "\n" + RELATIVE + "\n" + ABSOLUTE + "\n" + RESPONSE_SECRET + "\n" + PUBLIC_SECRET, encoding="utf-8")
     result = scan_source(str(source))
-    expected = {"WV-A01-SENDPRIVATE-001", "WV-A01-TARLINK-001", "WV-A01-COMMENT-001", TEMP_RULE, DEFAULT_RULE} | PATH_RULES
+    expected = {"WV-A01-SENDPRIVATE-001", "WV-A01-TARLINK-001", "WV-A01-COMMENT-001", TEMP_RULE, DEFAULT_RULE} | PATH_RULES | EXPOSURE_RULES
     assert expected <= {f.rule_id for f in result.findings}
     data = generate_json_report(result)
     html = generate_html_report(result)
@@ -180,10 +227,10 @@ def test_all_formats_and_coverage(tmp_path, monkeypatch):
         for rule in expected:
             assert rule in output
     rows = {r["cwe"]: r for r in cwe_coverage(result)}
-    for cwe in ("CWE-59", "CWE-552", "CWE-615", "CWE-379", "CWE-276", "CWE-23", "CWE-36"):
+    for cwe in ("CWE-59", "CWE-552", "CWE-615", "CWE-379", "CWE-276", "CWE-23", "CWE-36", "CWE-201", "CWE-538"):
         assert rows[cwe]["state"] == "attempted" and rows[cwe]["findings"] == 1
     historical = {22, 59, 200, 219, 352, 377, 548, 552, 601, 615, 732, 862, 918, 1275}
     available = {int(r["cwe"].split("-")[1]) for r in rows.values()
                  if r["category"].startswith("A01:2025") and r["candidate_modes"]}
-    assert historical | {379, 276, 23, 36} <= available
-    assert all(r["category"].startswith("A01:2025") for r in coverage_matrix(result) if r["cwe"] in ("CWE-59", "CWE-552", "CWE-615", "CWE-379", "CWE-276", "CWE-23", "CWE-36"))
+    assert historical | {379, 276, 23, 36, 201, 538} <= available
+    assert all(r["category"].startswith("A01:2025") for r in coverage_matrix(result) if r["cwe"] in ("CWE-59", "CWE-552", "CWE-615", "CWE-379", "CWE-276", "CWE-23", "CWE-36", "CWE-201", "CWE-538"))
