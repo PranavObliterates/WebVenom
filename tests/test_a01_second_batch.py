@@ -61,6 +61,7 @@ def test_insecure_temp_directory_positive(source):
 
 @pytest.mark.parametrize("source", [
     TEMPDIR.replace("0o777", "0o700"),
+    TEMPDIR.replace("/fixture/shared", "/fixture/\\x00shared"),
     TEMPDIR.replace("0o777", "0o1777"),
     TEMPDIR.replace("0o777", "0o775"),
     TEMPDIR.replace("0o777", "mode"),
@@ -209,12 +210,69 @@ def test_explicit_secret_exposure_negative_or_ambiguous(source):
     assert not any(f.rule_id in EXPOSURE_RULES for f in analyze_route("/", "app.py", source))
 
 
+
+SYSTEMINFO = "import platform as hostinfo\nfrom flask import jsonify as reply\ndef diagnostic():\n    return reply(host=hostinfo.node())"
+STORAGE = "import os as storage_os\nwith open('/fixture/private/state.txt', 'w') as storage_handle:\n    storage_handle.write(storage_os.getenv('API_KEY'))\nstorage_os.chmod('/fixture/private/state.txt', 0o644)"
+RPC = "import os as rpc_os\nfrom xmlrpc.server import SimpleXMLRPCServer as Server\nrpc = Server(('127.0.0.1', 0))\nrpc.register_function(rpc_os.remove)"
+FINAL_RULES = {"WV-A01-SYSTEMINFO-001", "WV-A01-STORAGESECRET-001", "WV-A01-RPCMETHOD-001"}
+
+
+@pytest.mark.parametrize("source,rule,cwe", [
+    (SYSTEMINFO, "WV-A01-SYSTEMINFO-001", "CWE-497"),
+    (SYSTEMINFO.replace("host=hostinfo.node()", "{'host': hostinfo.uname()}"), "WV-A01-SYSTEMINFO-001", "CWE-497"),
+    (STORAGE, "WV-A01-STORAGESECRET-001", "CWE-922"),
+    (STORAGE.replace("0o644", "0o602"), "WV-A01-STORAGESECRET-001", "CWE-922"),
+    (RPC, "WV-A01-RPCMETHOD-001", "CWE-749"),
+    (RPC.replace("rpc_os.remove)", "rpc_os.unlink, 'fixture_method')"), "WV-A01-RPCMETHOD-001", "CWE-749"),
+])
+def test_final_a01_positive(source, rule, cwe):
+    findings = analyze_route("/", "app.py", source)
+    matches = [f for f in findings if f.rule_id in FINAL_RULES]
+    assert len(matches) == 1 and matches[0].rule_id == rule
+    assert matches[0].cwe == cwe and matches[0].status == "potential"
+    assert category_for(matches[0], "2025").startswith("A01:2025")
+    assert category_for(matches[0], "2021").startswith("A01:2021")
+
+
+@pytest.mark.parametrize("source", [
+    SYSTEMINFO.replace("hostinfo.node()", "'healthy'"),
+    SYSTEMINFO.replace("hostinfo.node()", "redact(hostinfo.node())"),
+    SYSTEMINFO.replace("hostinfo.node()", "hostinfo.node(unknown)"),
+    SYSTEMINFO.replace("import platform", "import custom"),
+    SYSTEMINFO.replace("def diagnostic():", "reply = custom\ndef diagnostic():"),
+    SYSTEMINFO.replace("def diagnostic():", "hostinfo.node = custom\ndef diagnostic():"),
+    SYSTEMINFO.replace("return reply", "reply"),
+    STORAGE.replace("0o644", "0o600"),
+    STORAGE.replace("0o644", "mode"),
+    STORAGE.replace("0o644", "True"),
+    STORAGE.replace("'/fixture/private/state.txt', 0o644", "'/fixture/private/other.txt', 0o644"),
+    STORAGE.replace("storage_os.chmod", "check()\nstorage_os.chmod"),
+    STORAGE.replace("API_KEY", "LANGUAGE"),
+    STORAGE.replace("storage_os.getenv('API_KEY')", "protect(storage_os.getenv('API_KEY'))"),
+    STORAGE.replace("with open", "open = custom\nwith open"),
+    STORAGE.replace("import os", "import custom"),
+    STORAGE.replace("/fixture/private/", "/fixture/static/"),
+    STORAGE.replace("state.txt", "private.key"),
+    RPC.replace("rpc_os.remove", "safe_wrapper"),
+    RPC.replace("from xmlrpc.server", "from other"),
+    RPC.replace("rpc = Server", "Server = custom\nrpc = Server"),
+    RPC.replace("rpc.register_function", "rpc = other\nrpc.register_function"),
+    RPC.replace("rpc.register_function", "check()\nrpc.register_function"),
+    RPC.replace("rpc.register_function", "rpc.register_function = custom\nrpc.register_function"),
+    RPC.replace("rpc_os.remove", "rpc_os.getcwd"),
+    RPC.replace("('127.0.0.1', 0)", "address"),
+    RPC.replace("('127.0.0.1', 0)", "('127.0.0.1', 0), requestHandler=custom"),
+])
+def test_final_a01_negative_or_ambiguous(source):
+    assert not any(f.rule_id in FINAL_RULES for f in analyze_route("/", "app.py", source))
+
+
 def test_all_formats_and_coverage(tmp_path, monkeypatch):
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     source = tmp_path / "app.py"
-    source.write_text(TAR + "\nfrom flask import send_file\nsend_file('credentials.json')\n# token: " + MARKER + "\n" + TEMPDIR + "\n" + DEFAULTPERM.replace("system", "mask_os") + "\n" + RELATIVE + "\n" + ABSOLUTE + "\n" + RESPONSE_SECRET + "\n" + PUBLIC_SECRET, encoding="utf-8")
+    source.write_text(TAR + "\nfrom flask import send_file\nsend_file('credentials.json')\n# token: " + MARKER + "\n" + TEMPDIR + "\n" + DEFAULTPERM.replace("system", "mask_os") + "\n" + RELATIVE + "\n" + ABSOLUTE + "\n" + RESPONSE_SECRET + "\n" + PUBLIC_SECRET + "\n" + SYSTEMINFO + "\n" + STORAGE + "\n" + RPC, encoding="utf-8")
     result = scan_source(str(source))
-    expected = {"WV-A01-SENDPRIVATE-001", "WV-A01-TARLINK-001", "WV-A01-COMMENT-001", TEMP_RULE, DEFAULT_RULE} | PATH_RULES | EXPOSURE_RULES
+    expected = {"WV-A01-SENDPRIVATE-001", "WV-A01-TARLINK-001", "WV-A01-COMMENT-001", TEMP_RULE, DEFAULT_RULE} | PATH_RULES | EXPOSURE_RULES | FINAL_RULES
     assert expected <= {f.rule_id for f in result.findings}
     data = generate_json_report(result)
     html = generate_html_report(result)
@@ -227,10 +285,10 @@ def test_all_formats_and_coverage(tmp_path, monkeypatch):
         for rule in expected:
             assert rule in output
     rows = {r["cwe"]: r for r in cwe_coverage(result)}
-    for cwe in ("CWE-59", "CWE-552", "CWE-615", "CWE-379", "CWE-276", "CWE-23", "CWE-36", "CWE-201", "CWE-538"):
+    for cwe in ("CWE-59", "CWE-552", "CWE-615", "CWE-379", "CWE-276", "CWE-23", "CWE-36", "CWE-201", "CWE-538", "CWE-497", "CWE-749", "CWE-922"):
         assert rows[cwe]["state"] == "attempted" and rows[cwe]["findings"] == 1
     historical = {22, 59, 200, 219, 352, 377, 548, 552, 601, 615, 732, 862, 918, 1275}
     available = {int(r["cwe"].split("-")[1]) for r in rows.values()
                  if r["category"].startswith("A01:2025") and r["candidate_modes"]}
-    assert historical | {379, 276, 23, 36, 201, 538} <= available
-    assert all(r["category"].startswith("A01:2025") for r in coverage_matrix(result) if r["cwe"] in ("CWE-59", "CWE-552", "CWE-615", "CWE-379", "CWE-276", "CWE-23", "CWE-36", "CWE-201", "CWE-538"))
+    assert historical | {379, 276, 23, 36, 201, 538, 497, 749, 922} <= available
+    assert all(r["category"].startswith("A01:2025") for r in coverage_matrix(result) if r["cwe"] in ("CWE-59", "CWE-552", "CWE-615", "CWE-379", "CWE-276", "CWE-23", "CWE-36", "CWE-201", "CWE-538", "CWE-497", "CWE-749", "CWE-922"))

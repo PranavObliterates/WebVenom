@@ -95,6 +95,10 @@ def analyze_access_control(parsed, endpoint, file_path):
                     and isinstance(literal(node.slice), str) and literal(node.slice) in keys)
         return False
 
+    def system_source(node):
+        return (isinstance(node, ast.Call) and not node.args and not node.keywords
+                and imported(node.func, "os.getcwd", "os.getlogin", "platform.node", "platform.uname"))
+
     # Restrict response candidates to explicit return of a resolved JSON helper.
     for node in ast.walk(parsed.tree):
         if not isinstance(node, ast.Return) or not isinstance(node.value, ast.Call):
@@ -114,9 +118,30 @@ def analyze_access_control(parsed, endpoint, file_path):
             emit(call, "WV-A01-RESPSECRET-001", "CWE-201", "environment-secret-json-response",
                  "A returned JSON response directly includes a value from a sensitive-named environment entry. Actual value, recipient and authorization are unverified.",
                  "Exclude secret configuration values from response schemas and verify recipient-specific disclosure policy.")
+        if any(system_source(value) for value in values):
+            emit(call, "WV-A01-SYSTEMINFO-001", "CWE-497", "system-information-json-response",
+                 "A returned JSON response directly includes host identity, operating-system details or a service working directory. Actual sensitivity and recipient authorization are unverified.",
+                 "Return only approved diagnostic fields and restrict detailed system information to authorized operators.")
+
+    # Explicitly shared storage: associate a completed write context with the
+    # immediately following resolved chmod. Never inspect actual permissions.
+    shared_storage = {}
+    for scope in ast.walk(parsed.tree):
+        if not isinstance(scope, (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        for before, after in zip(scope.body, scope.body[1:]):
+            if not isinstance(before, ast.With) or not isinstance(after, ast.Expr):
+                continue
+            change = after.value
+            if (not isinstance(change, ast.Call) or not imported(change.func, "os.chmod")
+                    or len(change.args) != 2 or change.keywords):
+                continue
+            raw, mode = map(literal, change.args)
+            if isinstance(raw, str) and type(mode) is int and 0 <= mode <= 0o7777 and mode & 0o006:
+                shared_storage[before] = raw
 
     # One direct write through a resolved open context, with no intervening
-    # operations. Exclude sensitive filenames already handled by CWE-219.
+    # operations. Exclude sensitive filenames already handled by CWE-219/732.
     for node in ast.walk(parsed.tree):
         if not isinstance(node, ast.With) or len(node.items) != 1 or len(node.body) != 1:
             continue
@@ -135,8 +160,9 @@ def analyze_access_control(parsed, endpoint, file_path):
                 or mode not in ("w", "wt", "x", "xt", "a", "at")):
             continue
         path = PurePosixPath(raw)
-        if (".." in path.parts or path.name.lower() in _PRIVATE
-                or not _PUBLIC.intersection(part.lower() for part in path.parts[:-1])):
+        public = bool(_PUBLIC.intersection(part.lower() for part in path.parts[:-1]))
+        shared = shared_storage.get(node) == raw
+        if (".." in path.parts or path.name.lower() in _PRIVATE or not (public or shared)):
             continue
         local = item.optional_vars.id
         if any(
@@ -154,9 +180,58 @@ def analyze_access_control(parsed, endpoint, file_path):
         write = statement.value
         if (extract_var_name(write.func) == local + ".write" and len(write.args) == 1
                 and not write.keywords and secret_source(write.args[0])):
-            emit(write, "WV-A01-PUBLICSECRET-001", "CWE-538", "environment-secret-public-file",
-                 "A sensitive-named environment entry is written directly into a file under a conventional public directory. Actual value and external accessibility are unverified.",
-                 "Keep sensitive values out of public files and verify document-root and access configuration.")
+            if public:
+                emit(write, "WV-A01-PUBLICSECRET-001", "CWE-538", "environment-secret-public-file",
+                     "A sensitive-named environment entry is written directly into a file under a conventional public directory. Actual value and external accessibility are unverified.",
+                     "Keep sensitive values out of public files and verify document-root and access configuration.")
+            elif shared:
+                emit(write, "WV-A01-STORAGESECRET-001", "CWE-922", "secret-file-other-permissions",
+                     "A sensitive-named environment entry is written to a file immediately before explicit chmod permits other-user read or write. Effective permissions, content and ownership are unverified.",
+                     "Use protected secret storage and verify effective access restrictions on any persisted sensitive data.")
+
+    # Explicit registration of a dangerous filesystem operation as an RPC
+    # method on a directly constructed standard server. Never instantiate it.
+    for scope in ast.walk(parsed.tree):
+        if not isinstance(scope, (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        for before, after in zip(scope.body, scope.body[1:]):
+            if (not isinstance(before, ast.Assign) or len(before.targets) != 1
+                    or not isinstance(before.targets[0], ast.Name)
+                    or not isinstance(before.value, ast.Call) or not isinstance(after, ast.Expr)):
+                continue
+            server = before.value
+            if (not imported(server.func, "xmlrpc.server.SimpleXMLRPCServer")
+                    or len(server.args) != 1 or server.keywords):
+                continue
+            address = server.args[0]
+            if not isinstance(address, ast.Tuple) or len(address.elts) != 2:
+                continue
+            host, port = map(literal, address.elts)
+            if not isinstance(host, str) or type(port) is not int or not 0 <= port <= 65535:
+                continue
+            binding = before.targets[0]
+            local = binding.id
+            if any(
+                (isinstance(n, ast.Name) and n.id == local and isinstance(n.ctx, (ast.Store, ast.Del))
+                 and n is not binding)
+                or (isinstance(n, ast.arg) and n.arg == local)
+                or (isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and n.name == local)
+                or (isinstance(n, ast.alias) and (n.asname or n.name.split(".")[0]) == local)
+                or (isinstance(n, ast.Attribute) and isinstance(n.ctx, (ast.Store, ast.Del))
+                    and extract_var_name(n).startswith(local + "."))
+                for n in ast.walk(parsed.tree)
+            ):
+                continue
+            register = after.value
+            if (not isinstance(register, ast.Call)
+                    or extract_var_name(register.func) != local + ".register_function"
+                    or not 1 <= len(register.args) <= 2 or register.keywords
+                    or not imported(register.args[0], "os.remove", "os.unlink")
+                    or (len(register.args) == 2 and not isinstance(literal(register.args[1]), str))):
+                continue
+            emit(register, "WV-A01-RPCMETHOD-001", "CWE-749", "dangerous-rpc-registration",
+                 "A standard XML-RPC server directly registers a filesystem deletion function as a callable method. Network reachability and external authorization controls are unverified.",
+                 "Do not register unrestricted filesystem operations; expose narrowly authorized wrappers with validated resource identifiers.")
 
     # Only adjacent, straight-line statements in a module or function qualify.
     # An explicit chmod is stronger evidence than mkdir's requested mode,
@@ -173,7 +248,7 @@ def analyze_access_control(parsed, endpoint, file_path):
                 continue
             directory, mode = map(literal, change.args)
             if (not isinstance(directory, str) or not directory.startswith("/")
-                    or directory.startswith("//") or "\\x00" in directory
+                    or directory.startswith("//") or "\x00" in directory
                     or ".." in PurePosixPath(directory).parts
                     or type(mode) is not int or not 0 <= mode <= 0o7777
                     or mode & 0o003 != 0o003 or mode & 0o1000):

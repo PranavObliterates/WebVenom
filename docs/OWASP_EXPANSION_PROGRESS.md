@@ -81,3 +81,23 @@ Additional manual dispositions (not automated coverage):
 | 402 | Define which resources may cross a trust boundary; use synthetic resource markers and a local controlled recipient. Verify only approved fields/resources arrive, including metadata and attachments; compare both sending and receiving identities to declared policy. No external services or actual private resources. Trust-boundary and recipient policies cannot be inferred reliably from generic transport calls. |
 
 Next: verify exact revision, repair failures, then assess remaining A01 CWE-424/425/441/497/566/668/749/922. Manual entries remain unsupported in automated reports. Do not advance to A02.
+
+### Sixth batch — verified
+
+Code revision `dd66118c00b81591c17a0c756c21c6ba960a4bb9`: [CI 52450655878](https://github.com/PranavObliterates/WebVenom/actions/runs/52450655878), all six jobs passed. Python 3.12: 353 passed, 4 skipped in 10.93s; all 23 exposure controls and four-format report passed. Browser: 14 passed; loopback repeat: 4 passed. Validated 20/40 candidates, 12 manual dispositions, eight undispositioned.
+
+### Seventh batch — consolidated remaining A01 entries (pending CI)
+
+CWE-497: direct host/system metadata in returned Flask JSON. CWE-749: standard XML-RPC server directly registering resolved filesystem deletion methods; no server instantiation or method execution. CWE-922: direct sensitive environment value written to a nonpublic, nonsensitive-named file followed by explicit other-user read/write chmod, without duplicate credit for CWE-538/219/732. All are bounded source candidates; actual policy, identities, network reachability, data and permissions unverified. Six positive and 27 negative/ambiguity controls, four-format integration, both editions; also correct CWE-379 NUL rejection with a regression case. No real secrets, network or filesystem operations. References: https://cwe.mitre.org/data/definitions/497.html, https://cwe.mitre.org/data/definitions/749.html, https://cwe.mitre.org/data/definitions/922.html. Expected 23/40 candidate registry; validated still 20/40 until CI.
+
+### Remaining manual dispositions (not automated coverage)
+
+| CWE | Protocol and remaining gap |
+|---|---|
+| 424 | Inventory alternative routes, methods, aliases and equivalent service operations for each protected synthetic resource. With permitted and denied identities, compare every documented equivalent route against the same access matrix and content markers. Inspect backend authorization decisions. Equivalent resource mapping and actual intended policy are not inferable from route names. |
+| 425 | In a local fixture with a known protected operation, confirm the permitted account can access it and an anonymous or explicitly denied account cannot access the same known fixture route directly; compare semantic content, not just status or UI visibility. Do not enumerate external endpoints. Existing CWE-862 candidate is narrower than direct-request workflow qualification; no duplicate automated credit. |
+| 441 | Use a local two-service fixture, two callers and distinct synthetic resource markers; define upstream/downstream caller identity and allowed delegation. Verify the downstream service receives the proper authorized identity and denies the unentitled caller through the intermediary. No external requests. Confused-deputy policy, service authority and identity propagation require deployment evidence; generic SSRF checks are not sufficient. |
+| 566 | In a disposable database fixture, create two same-role owners with separate primary keys. Verify each can access only its own record through the intended application operation, including a known other-owner fixture key; inspect parameterized query and effective ownership predicate. SQL parameterization alone does not enforce ownership; generic SQL injection or identifier patterns cannot establish object authorization. |
+| 668 | Define an explicit resource-to-control-sphere matrix (tenant, role, host, storage and recipient); create distinct synthetic resources and verify allowed and denied access at each boundary with separate fixture identities. Broad parent weakness; do not count child-specific exposure checks twice or infer access policy from names. |
+
+After CI, A01 has 23 bounded automated candidates and 17 documented manual dispositions (40/40 dispositioned, not 40/40 detected). Manual checks unexecuted and unsupported in automated reports. Do not advance until exact code revision CI succeeds; then process A02 as a consolidated category-wide batch. Revisit A01 limitations in subsequent qualification. No OWASP certification or full detection claim.
