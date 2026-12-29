@@ -44,6 +44,7 @@ from .design_logging import analyze_design_logging
 from .exceptional_conditions import analyze_exceptional_conditions
 from .explicit_security_controls import analyze_explicit_controls
 from .a01_access_control import analyze_access_control
+from .a02_misconfiguration import analyze_misconfiguration_source
 
 _SHARED_TAINT_MASK = _SINK_SQLI | _SINK_XSS | _SINK_CMDI | _SINK_PATH | _SINK_SSRF | _SINK_REDIRECT
 
@@ -56,6 +57,7 @@ def analyze_route(endpoint: str, file_path: str, source_code: str) -> List[Findi
     findings.extend(analyze_exceptional_conditions(parsed.tree, endpoint, file_path))
     findings.extend(analyze_explicit_controls(parsed, endpoint, file_path))
     findings.extend(analyze_access_control(parsed, endpoint, file_path))
+    findings.extend(analyze_misconfiguration_source(parsed, endpoint, file_path))
     if not mask:
         return findings
     # Only allocate shared Assign taint memo when 2+ shared-taint rules are active.

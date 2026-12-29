@@ -101,3 +101,35 @@ CWE-497: direct host/system metadata in returned Flask JSON. CWE-749: standard X
 | 668 | Define an explicit resource-to-control-sphere matrix (tenant, role, host, storage and recipient); create distinct synthetic resources and verify allowed and denied access at each boundary with separate fixture identities. Broad parent weakness; do not count child-specific exposure checks twice or infer access policy from names. |
 
 After CI, A01 has 23 bounded automated candidates and 17 documented manual dispositions (40/40 dispositioned, not 40/40 detected). Manual checks unexecuted and unsupported in automated reports. Do not advance until exact code revision CI succeeds; then process A02 as a consolidated category-wide batch. Revisit A01 limitations in subsequent qualification. No OWASP certification or full detection claim.
+
+
+### A01 — closure verified
+
+Code revision `fe0153213cd1cfbc149ae1e85f15430578a5ee39`: [CI 52452793635](https://github.com/PranavObliterates/WebVenom/actions/runs/52452793635), all six jobs passed. Python 3.12: 387 passed, 4 skipped in 10.33s. A01: 23 bounded candidate CWEs, 17 manual dispositions, zero undispositioned; no complete detection or executed manual claim. A02 admission authorized by the successful exact revision.
+
+## A02 — consolidated category batch (pending exact-commit CI)
+
+Baseline five existing candidates (489, 611, 614, 942, 1004). Adds seven bounded candidates:
+
+| CWE | Narrow detection and limitation |
+|---|---|
+| 5 | Single Java web.xml role-constrained resource with explicit NONE transport guarantee; deployment proxy/container TLS policy not established. |
+| 11 | Direct ASP.NET web.config compilation debug=true; no effective build or override claim. |
+| 13 | Literal password in simple ASP.NET connectionStrings add entry; value withheld, no credential validation. |
+| 15 | Direct Flask request field assignment to resolved current_app.config DEBUG; actual authorization and runtime semantics not established. |
+| 260 | Literal password in database.ini database/db section; no effective config or credential validity claim. |
+| 315 | Raw password field or sensitive environment value written to a locally constructed Flask Response cookie and returned; no actual session, browser or recipient observation. |
+| 526 | Literal sensitive-named value or direct password field assigned to resolved os.environ; no process environment read, mutation or secret value export. |
+
+New nonexecuting config-files scan mode, selected exact basenames only, existing size/symlink gates preserved, DTD/entity declarations rejected before XML parsing. Configuration files are not Python SAST; unsupported descriptors and complex override patterns do not receive detection credit. Source-only synthetic tests exercise nine positive cases, 32 negative/ambiguous cases, three rejected XML cases, config admission, all four report formats, both edition mappings and redaction. No real secrets, target execution or live scanning. References: https://cwe.mitre.org/data/definitions/1437.html and individual CWE definitions.
+
+### A02 manual/unsupported dispositions (not automated)
+
+| CWE | Protocol and remaining gap |
+|---|---|
+| 16 | Configuration grouping, not a mappable individual weakness. Inventory effective deployment configuration and map concrete findings to appropriate member CWEs; do not assign automated credit to the grouping. |
+| 547 | Inventory security-relevant constants (timeouts, attempt limits, trust anchors and policy thresholds), trace each to its requirement and verify boundary cases with a disposable test account. Hardcoded values may be intentionally safe; absent policy and semantics, arbitrary constant matching is unjustified. Existing specific crypto/auth rules do not establish this general weakness. |
+| 776 | Review exact XML parser/library version, DTD and entity policy, effective expansion limits and untrusted input path. Use a small bounded synthetic document with a low, known expansion ratio in an isolated local fixture and verify rejection or documented limits; no resource-exhaustion payloads. Existing external-entity candidate does not establish recursive expansion limits. |
+| 1174 | In a disposable ASP.NET application, inspect model binding and validation configuration, then exercise allowed and invalid synthetic model fields through an intended route; verify invalid models are rejected before any operation. Custom validation filters and application requirements need runtime evidence; no C# analysis or ASP.NET execution support. |
+
+Expected A02: 12/16 bounded candidate registry, four manual/unsupported dispositions, zero unassessed after CI. Validated baseline remains five until exact revision passes; manual protocols unexecuted and unsupported in reports. Next: inspect exact CI, repair any failure, publish closure, then assess A03. Revisit config override limitations and policy-dependent gaps; no OWASP certification.

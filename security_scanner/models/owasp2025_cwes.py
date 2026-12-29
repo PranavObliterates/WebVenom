@@ -29,6 +29,8 @@ CWE_MODES = {
     59: ("sast",), 552: ("sast",), 615: ("sast",), 379: ("sast",), 276: ("sast",),
     918: ("sast",), 1275: ("dast",), 489: ("framework-config",), 614: ("dast",),
     942: ("framework-config", "dast"), 1004: ("dast",), 611: ("sast",),
+    5: ("config-files",), 11: ("config-files",), 13: ("config-files",), 15: ("sast",),
+    260: ("config-files",), 315: ("sast",), 526: ("sast",),
     1357: ("dependencies",), 1395: ("osv",), 327: ("sast",), 338: ("sast",),
     347: ("sast",), 78: ("sast",), 79: ("sast", "active", "browser", "templates"),
     89: ("sast", "project-flow"), 693: ("framework-config", "dast"), 799: ("sast",),

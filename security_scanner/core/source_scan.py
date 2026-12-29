@@ -10,6 +10,7 @@ from ..models.scan_result import ScanResult
 from .scanner import _deduplicate
 from .project_flow import analyze_project_flow
 from .template_scan import analyze_template
+from ..analyzers.a02_misconfiguration import analyze_config_file, is_config_file
 
 _SKIP_DIRS = {".git", ".venv", "venv", "__pycache__", "node_modules", "site-packages", "dist-packages", "build", "dist"}
 _MAX_SOURCE_BYTES = 2 * 1024 * 1024
@@ -17,7 +18,7 @@ _TEMPLATE_SUFFIXES = {'.html', '.htm', '.jinja', '.jinja2', '.j2'}
 
 
 def scan_source(target, *, dependency_root="", osv_lookup=False):
-    """Analyze a local .py file or directory without importing any target module."""
+    """Analyze local Python, template or selected configuration files without importing targets."""
     started = time.perf_counter()
     path = Path(target)
     if not path.exists() and all(part.isidentifier() for part in target.split(".")):
@@ -38,15 +39,15 @@ def scan_source(target, *, dependency_root="", osv_lookup=False):
 
     def files():
         if path.is_file():
-            if path.suffix.lower() not in {".py", *_TEMPLATE_SUFFIXES}:
-                raise ValueError("Static scan requires a supported Python or template source file.")
+            if path.suffix.lower() not in {".py", *_TEMPLATE_SUFFIXES} and not is_config_file(path):
+                raise ValueError("Static scan requires a supported Python, template or configuration source file.")
             yield path
             return
         for root, dirs, names in os.walk(path, followlinks=False, onerror=walk_error):
             dirs[:] = sorted(d for d in dirs if d not in _SKIP_DIRS and not (Path(root) / d).is_symlink())
             for name in sorted(names):
                 candidate = Path(root) / name
-                if candidate.suffix.lower() in {".py", *_TEMPLATE_SUFFIXES} and not candidate.is_symlink():
+                if (candidate.suffix.lower() in {".py", *_TEMPLATE_SUFFIXES} or is_config_file(candidate)) and not candidate.is_symlink():
                     yield candidate
 
     for file in files():
@@ -54,7 +55,8 @@ def scan_source(target, *, dependency_root="", osv_lookup=False):
             if not file.is_file() or file.stat().st_size > _MAX_SOURCE_BYTES:
                 raise ValueError("source is not a regular bounded file")
             is_python = file.suffix.lower() == ".py"
-            mode = "sast" if is_python else "templates"
+            is_config = is_config_file(file)
+            mode = "sast" if is_python else "config-files" if is_config else "templates"
             if mode not in result.scan_modes:
                 result.scan_modes.append(mode)
             with (tokenize.open(file) if is_python else open(file, encoding="utf-8")) as handle:
@@ -65,6 +67,8 @@ def scan_source(target, *, dependency_root="", osv_lookup=False):
                 result.findings.extend(analyze_route("(source)", str(file), source))
                 if path.is_dir():
                     project_sources[str(file)] = source
+            elif is_config:
+                result.findings.extend(analyze_config_file(source, file))
             else:
                 result.findings.extend(analyze_template(source, file))
             result.files_scanned += 1
