@@ -119,12 +119,55 @@ def test_default_permissions_negative_or_ambiguous(source):
     assert not any(f.rule_id == DEFAULT_RULE for f in analyze_route("/", "app.py", source))
 
 
+
+RELATIVE = "import os as guard_os\nfrom flask import request as req\nname = req.args.get('file')\nif not guard_os.path.isabs(name):\n    open(guard_os.path.join('/fixture/base', name), 'r')"
+ABSOLUTE = RELATIVE.replace("not guard_os.path.isabs(name)", "'..' not in name")
+PATH_RULES = {"WV-A01-RELATIVE-001", "WV-A01-ABSOLUTE-001"}
+
+
+@pytest.mark.parametrize("source,rule,cwe", [
+    (RELATIVE, "WV-A01-RELATIVE-001", "CWE-23"),
+    (ABSOLUTE, "WV-A01-ABSOLUTE-001", "CWE-36"),
+    (RELATIVE.replace("import os as guard_os", "import posixpath as guard_os").replace("guard_os.path.", "guard_os."),
+     "WV-A01-RELATIVE-001", "CWE-23"),
+])
+def test_specific_path_guard_positive(source, rule, cwe):
+    findings = analyze_route("/", "app.py", source)
+    matches = [f for f in findings if f.rule_id in PATH_RULES]
+    assert len(matches) == 1 and matches[0].rule_id == rule
+    assert matches[0].cwe == cwe and matches[0].status == "potential"
+    assert category_for(matches[0], "2025").startswith("A01:2025")
+    assert category_for(matches[0], "2021").startswith("A01:2021")
+    assert not any(f.cwe == "CWE-22" and f.line == matches[0].line for f in findings)
+
+
+@pytest.mark.parametrize("source", [
+    RELATIVE.replace("not guard_os.path.isabs(name)", "not guard_os.path.isabs(name) and '..' not in name"),
+    ABSOLUTE.replace("'..' not in name", "'..' not in name and not guard_os.path.isabs(name)"),
+    RELATIVE.replace("req.args.get('file')", "'fixture.txt'"),
+    RELATIVE.replace("from flask import request", "from other import request"),
+    RELATIVE.replace("name = req", "req = other\nname = req"),
+    RELATIVE.replace("name = req", "guard_os = other\nname = req"),
+    RELATIVE.replace("name = req", "open = other\nname = req"),
+    RELATIVE.replace("name = req", "guard_os.path.join = custom\nname = req"),
+    RELATIVE.replace("'/fixture/base'", "directory"),
+    RELATIVE.replace("'/fixture/base'", "'/'"),
+    RELATIVE.replace("'/fixture/base'", "'/fixture/../base'"),
+    RELATIVE.replace("name), 'r'", "name), 'w'"),
+    RELATIVE.replace("if not", "check(name)\nif not"),
+    RELATIVE.replace("    open", "    check(name)\n    open"),
+    RELATIVE.replace("name), 'r'", "name), 'r', opener=custom"),
+])
+def test_specific_path_guard_negative_or_ambiguous(source):
+    assert not any(f.rule_id in PATH_RULES for f in analyze_route("/", "app.py", source))
+
+
 def test_all_formats_and_coverage(tmp_path, monkeypatch):
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     source = tmp_path / "app.py"
-    source.write_text(TAR + "\nfrom flask import send_file\nsend_file('credentials.json')\n# token: " + MARKER + "\n" + TEMPDIR + "\n" + DEFAULTPERM.replace("system", "mask_os"), encoding="utf-8")
+    source.write_text(TAR + "\nfrom flask import send_file\nsend_file('credentials.json')\n# token: " + MARKER + "\n" + TEMPDIR + "\n" + DEFAULTPERM.replace("system", "mask_os") + "\n" + RELATIVE + "\n" + ABSOLUTE, encoding="utf-8")
     result = scan_source(str(source))
-    expected = {"WV-A01-SENDPRIVATE-001", "WV-A01-TARLINK-001", "WV-A01-COMMENT-001", TEMP_RULE, DEFAULT_RULE}
+    expected = {"WV-A01-SENDPRIVATE-001", "WV-A01-TARLINK-001", "WV-A01-COMMENT-001", TEMP_RULE, DEFAULT_RULE} | PATH_RULES
     assert expected <= {f.rule_id for f in result.findings}
     data = generate_json_report(result)
     html = generate_html_report(result)
@@ -137,10 +180,10 @@ def test_all_formats_and_coverage(tmp_path, monkeypatch):
         for rule in expected:
             assert rule in output
     rows = {r["cwe"]: r for r in cwe_coverage(result)}
-    for cwe in ("CWE-59", "CWE-552", "CWE-615", "CWE-379", "CWE-276"):
+    for cwe in ("CWE-59", "CWE-552", "CWE-615", "CWE-379", "CWE-276", "CWE-23", "CWE-36"):
         assert rows[cwe]["state"] == "attempted" and rows[cwe]["findings"] == 1
     historical = {22, 59, 200, 219, 352, 377, 548, 552, 601, 615, 732, 862, 918, 1275}
     available = {int(r["cwe"].split("-")[1]) for r in rows.values()
                  if r["category"].startswith("A01:2025") and r["candidate_modes"]}
-    assert historical | {379, 276} <= available
-    assert all(r["category"].startswith("A01:2025") for r in coverage_matrix(result) if r["cwe"] in ("CWE-59", "CWE-552", "CWE-615", "CWE-379", "CWE-276"))
+    assert historical | {379, 276, 23, 36} <= available
+    assert all(r["category"].startswith("A01:2025") for r in coverage_matrix(result) if r["cwe"] in ("CWE-59", "CWE-552", "CWE-615", "CWE-379", "CWE-276", "CWE-23", "CWE-36"))

@@ -46,3 +46,20 @@ Code revision `3fe751c0673020665af6e9d27744bd5f8ca74226`: [CI 52446147820](https
 ### Fourth batch — CWE-276 (pending exact-commit CI)
 
 Adds `WV-A01-DEFAULTPERM-001` for exclusive creation of a literal sensitive-named file using recognized Python open helpers immediately after a resolved `os.umask` leaves other-user read or write available under ordinary POSIX defaults. No target execution, process umask changes or filesystem access. Three positive and seventeen negative/ambiguous source controls; both edition assertions and four-format reporting integration. Excludes custom openers, nonliteral masks/paths, inherited masks, nonadjacent calls, and nonexclusive creation. Actual owner, ACL, OS, mount, file content and permissions are unverified; review these in a disposable fixture with effective permissions inspected under the service identity. Candidate only, not proof of disclosure. Reference: https://cwe.mitre.org/data/definitions/276.html. Expected 16/40, validated still 15/40 until CI. Seven manual dispositions unchanged. Next: verify exact revision, repair failures, then assess remaining CWE-23/36/61/65 and exposure gaps. No A02 advancement.
+
+### Fourth batch — verified
+
+Code revision `21ef196eac9b49da68e26f881a5caec4b3fb842d`: [CI 52446731154](https://github.com/PranavObliterates/WebVenom/actions/runs/52446731154), all six jobs passed. Python 3.12 logs: 312 passed, 4 skipped in 11.30s; all twenty new CWE-276 controls and four-format reporting passed. Browser: 14 passed; loopback repeat: 4 passed. Validated 16/40 candidates, seven manual dispositions, 17 undispositioned.
+
+### Fifth batch — CWE-23 and CWE-36 (pending exact-commit CI)
+
+Adds `WV-A01-RELATIVE-001` and `WV-A01-ABSOLUTE-001` for explicit insufficient guards on directly request-derived filenames immediately before a read joined to a literal non-root POSIX-style base. The existing generic CWE-22 finding is replaced at the same matched call only; generic rule behavior otherwise remains unchanged. Three positives, fifteen negative/ambiguous controls, no duplicate parent finding, both editions and four-format reporting integration. No filesystem operations or live requests. Candidate only; actual platform, path policy, filesystem and runtime reachability not established. Other guard shapes and unrecognized bindings are not specialized. References: https://cwe.mitre.org/data/definitions/23.html and https://cwe.mitre.org/data/definitions/36.html. Expected 18/40; validated remains 16/40 pending CI.
+
+### Additional manual dispositions (not automated coverage)
+
+| CWE | Manual verification protocol and remaining gap |
+|---|---|
+| 61 | On a disposable POSIX fixture with a declared private/public boundary, create distinct synthetic marker files and a test-owned symbolic link inside the permitted fixture directory pointing to the separate protected fixture marker. Under the service identity, verify a normal permitted read succeeds and a read through the link is denied; inspect canonical path and access policy, including intermediate directory components. Do not access actual private files or mutate them. Existing generic tar/link candidate does not prove UNIX symlink containment; static source without deployment and link-control evidence is insufficient. |
+| 65 | On an isolated Windows NTFS fixture, use two distinct disposable directories on the same volume, a protected synthetic marker and a test-owned hard-link entry where fixture policy permits. Confirm file identity/link count and intended access policy; verify normal permitted reads and denial of the protected marker through the link using the service identity. Never link to real protected files. Record an explicit environment limitation if NTFS/permissions prevent the fixture. Path canonicalization alone cannot establish hard-link identity or policy; no generic web-only detector. |
+
+Manual entries remain unsupported in automated reports. Next: verify exact-commit CI, repair failures, then assess remaining exposure and authorization entries. Do not begin A02.

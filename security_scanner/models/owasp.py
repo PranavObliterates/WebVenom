@@ -41,6 +41,8 @@ _SUBTYPES = {
 # get automatic coverage credit.
 _CAPABILITIES = (
     ("BROKEN_ACCESS_CONTROL", "path-traversal", "sast"),
+    ("PATH_TRAVERSAL", "relative-path-weak-guard", "sast"),
+    ("PATH_TRAVERSAL", "absolute-path-weak-guard", "sast"),
     ("BROKEN_ACCESS_CONTROL", "open-redirect", "sast"),
     ("BROKEN_ACCESS_CONTROL", "anonymous-content-access", "authorization"),
     ("BROKEN_ACCESS_CONTROL", "critical-file-other-permissions", "sast"),
@@ -112,6 +114,7 @@ _CAPABILITIES = (
 # not merely with the broad finding family.
 _CAPABILITY_CWE = {
     "path-traversal": "CWE-22", "open-redirect": "CWE-601",
+    "relative-path-weak-guard": "CWE-23", "absolute-path-weak-guard": "CWE-36",
     "critical-file-other-permissions": "CWE-732",
     "sensitive-file-public-directory": "CWE-219",
     "standard-directory-listing-handler": "CWE-548",
