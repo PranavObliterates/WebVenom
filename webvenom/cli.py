@@ -18,6 +18,9 @@ SEVERITY_ORDER = {
     "INFO": 0,
 }
 
+DEFAULT_FAIL_ON = "HIGH"
+
+
 # Lazy symbol table preserves unittest.mock.patch targets (e.g. webvenom.cli.scan_remote_url)
 # while avoiding eager imports of heavy scan/reporting dependencies during --help or unused paths.
 _LAZY_IMPORTS = {
@@ -291,6 +294,32 @@ def _emit_optional_reports(result, args, *, print_sarif_msg: bool, prompt_for_pd
             print(f"   [*] PDF report saved to: {args.pdf}")
 
 
+def _fail_threshold(parser, value) -> int:
+    threshold = SEVERITY_ORDER.get(str(value).upper())
+    if threshold is None:
+        parser.error("Invalid fail_on configuration")
+    return threshold
+
+
+def _scan_exit_code(result, threshold: int) -> int:
+    """Incomplete scans take precedence over severity-policy failures."""
+    if result.incomplete:
+        return 2
+    return int(any(SEVERITY_ORDER[f.severity.value] >= threshold for f in result.findings))
+
+
+def _finish_scan(result, args, exit_code: int, *, print_sarif_msg: bool) -> None:
+    try:
+        _resolve("print_report")(result)
+        _emit_optional_reports(result, args, print_sarif_msg=print_sarif_msg, prompt_for_pdf_key=False)
+    except Exception as exc:
+        if args.debug:
+            logger.exception("Report generation failed")
+        print(f"[!] Report generation failed: {exc}", file=sys.stderr)
+        sys.exit(2)
+    sys.exit(exit_code)
+
+
 def main(argv=None):
     if argv is None:
         argv = sys.argv[1:]
@@ -374,12 +403,6 @@ def main(argv=None):
         help="Minimum severity level to include in findings and reports."
     )
     scan_parser.add_argument(
-        "--fail-on",
-        type=lambda s: s.upper(),
-        choices=["CRITICAL", "HIGH", "MEDIUM", "LOW", "INFO"],
-        help="Exit with code 1 if issues at or above this severity are found (default: CRITICAL)."
-    )
-    scan_parser.add_argument(
         "--ignore",
         metavar="RULES",
         help="Comma-separated list of vulnerability types or rule IDs to ignore (e.g. DEBUG_MODE,WEAK_CRYPTO)."
@@ -396,6 +419,12 @@ def main(argv=None):
     )
     url_parser.add_argument("url", help="HTTP(S) URL on localhost or a private IP address.")
     for scan_command in (scan_parser, url_parser):
+        scan_command.add_argument(
+            "--fail-on",
+            type=lambda s: s.upper(),
+            choices=list(SEVERITY_ORDER),
+            help="Exit with code 1 for findings at or above this severity (default: HIGH).",
+        )
         scan_command.add_argument("--owasp-edition", choices=("2021", "2025"), default="2025", help="Report taxonomy edition (default: 2025).")
     url_parser.add_argument("--max-pages", type=int, default=50, help="Maximum HTML pages to crawl (default: 50).")
     url_parser.add_argument("--max-depth", type=int, default=3, help="Maximum link depth (default: 3).")
@@ -458,6 +487,8 @@ def main(argv=None):
             parser.error("--osv requires --dependencies or --installed-dependencies.")
         if args.active_dast and args.static_only:
             parser.error("--active-dast cannot be used with --static-only.")
+        cfg = load_cli_config(args.target)
+        threshold_val = _fail_threshold(parser, args.fail_on or cfg.get("fail_on", DEFAULT_FAIL_ON))
         dep_file_part, _ = _split_target_spec(args.target)
         dep_root = ""
         if args.dependencies:
@@ -493,13 +524,11 @@ def main(argv=None):
             if args.debug:
                 logger.exception("Scan failed")
             print(f"[!] Scan failed: {e}", file=sys.stderr)
-            sys.exit(1)
+            sys.exit(2)
 
         result.owasp_edition = args.owasp_edition
-        cfg = load_cli_config(args.target)
 
         severity_filter = args.severity or cfg.get("severity")
-        fail_on_threshold = args.fail_on or cfg.get("fail_on") or "CRITICAL"
         ignore_rules = args.ignore or cfg.get("ignore", [])
         if isinstance(ignore_rules, list):
             ignore_rules = ",".join(ignore_rules)
@@ -513,20 +542,14 @@ def main(argv=None):
                 and (not f.rule_id or f.rule_id.upper() not in ignore_set)
             ]
 
-        threshold_val = SEVERITY_ORDER.get(str(fail_on_threshold).upper())
-        if threshold_val is None:
-            parser.error("Invalid fail_on configuration")
-        has_violating_issues = any(SEVERITY_ORDER.get(f.severity.value, 0) >= threshold_val for f in result.findings)
+        exit_code = _scan_exit_code(result, threshold_val)
         if severity_filter:
             min_sev = SEVERITY_ORDER.get(str(severity_filter).upper(), 0)
             result.findings = [f for f in result.findings if SEVERITY_ORDER.get(f.severity.value, 0) >= min_sev]
 
         if len(result.findings) != pre_filter_count:
             result.warnings.append(f"Report filters excluded {pre_filter_count - len(result.findings)} finding(s); displayed counts are not the unfiltered scan total.")
-        _resolve("print_report")(result)
-        _emit_optional_reports(result, args, print_sarif_msg=True, prompt_for_pdf_key=False)
-
-        sys.exit(2 if result.incomplete else (1 if has_violating_issues else 0))
+        _finish_scan(result, args, exit_code, print_sarif_msg=True)
 
     if args.command == "scan-url":
         if args.max_pages < 1 or args.max_depth < 0 or args.max_requests < 1:
@@ -536,6 +559,8 @@ def main(argv=None):
         if args.osv and not args.dependencies:
             parser.error("--osv requires --dependencies DIR.")
 
+        cfg = load_cli_config()
+        threshold_val = _fail_threshold(parser, args.fail_on or cfg.get("fail_on", DEFAULT_FAIL_ON))
         scope_error_cls = _resolve("ScopeError")
         requests_mod = _resolve("requests")
         try:
@@ -571,10 +596,7 @@ def main(argv=None):
             sys.exit(2)
 
         result.owasp_edition = args.owasp_edition
-        _resolve("print_report")(result)
-        _emit_optional_reports(result, args, print_sarif_msg=False, prompt_for_pdf_key=False)
-        severity_cls = _resolve("Severity")
-        sys.exit(2 if result.incomplete else (1 if any(f.severity in (severity_cls.CRITICAL, severity_cls.HIGH) for f in result.findings) else 0))
+        _finish_scan(result, args, _scan_exit_code(result, threshold_val), print_sarif_msg=False)
 
 
 if __name__ == "__main__":

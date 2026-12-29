@@ -176,14 +176,16 @@ webvenom scan app.py --active-dast --no-ai-prompt
 # Pass a session-only Gemini API key for PDF generation
 webvenom scan app.py --pdf audit.pdf --api-key YOUR_GEMINI_KEY
 
-# Filter findings, ignore specific rule names, and set the CI exit threshold (default: CRITICAL)
+# Filter findings, ignore specific rule names, and set the CI exit threshold (default: HIGH)
 webvenom scan app.py --severity MEDIUM --ignore DEBUG_MODE,WEAK_CRYPTO --fail-on HIGH
 
 # Enable debug logging
 webvenom scan app.py --debug
 ```
 
-Crawl and scan a running local development server (`scan-url` exits `1` if `CRITICAL` or `HIGH` issues are found, `0` if none, and `2` on scan errors):
+Both `scan` and `scan-url` use the same exit policy: `0` for a completed scan below the failure threshold, `1` for findings at or above the threshold (default HIGH), and `2` for incomplete scans, invalid arguments, scan failures or report-generation failures. Explicit `--fail-on` overrides configuration; remote scans read the working-directory configuration's `fail_on`. Local `--severity` only changes display, while explicitly ignored local rules are excluded from failure evaluation. Migration: use `--fail-on CRITICAL` to retain the previous local default.
+
+Crawl and scan a running local development server:
 
 ```bash
 # Bounded passive crawl on localhost or a private IP

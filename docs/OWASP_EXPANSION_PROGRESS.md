@@ -133,3 +133,12 @@ New nonexecuting config-files scan mode, selected exact basenames only, existing
 | 1174 | In a disposable ASP.NET application, inspect model binding and validation configuration, then exercise allowed and invalid synthetic model fields through an intended route; verify invalid models are rejected before any operation. Custom validation filters and application requirements need runtime evidence; no C# analysis or ASP.NET execution support. |
 
 Expected A02: 12/16 bounded candidate registry, four manual/unsupported dispositions, zero unassessed after CI. Validated baseline remains five until exact revision passes; manual protocols unexecuted and unsupported in reports. Next: inspect exact CI, repair any failure, publish closure, then assess A03. Revisit config override limitations and policy-dependent gaps; no OWASP certification.
+
+
+### A02 exact-revision closure (2026-12-29)
+
+Application b451ec3995cd37aa49a5b3c9269f8da30d3f198d; CI https://github.com/PranavObliterates/WebVenom/actions/runs/52456355140 completed successfully (6/6 jobs). Python 3.12 job 162274422321: 433 passed, 4 skipped in 9.83s. A02 bounded candidates 12/16, four manual/unsupported dispositions (not executed), no unassessed identifiers. This evidence does not transfer to successor revisions.
+
+### Reliability workstream — shared CLI exit policy
+
+The source review identified inconsistent default thresholds and local scan exceptions returning the same status as policy findings. This successor intentionally adopts the stricter existing remote HIGH default for both commands, with explicit CRITICAL migration documented. Both commands accept --fail-on; invalid configuration, incomplete scans and reporting/scan failures yield 2. Display-only severity filtering cannot suppress local failure status. No changes to detector logic, rule identities or report schemas. Synthetic regression controls added; successor CI pending. No new CWE coverage credited. Next OWASP work remains A03 (2/6 candidates; four identifiers require assessment). Reliability next: measure branch/line coverage on exact revision before setting a non-inflated enforcement floor; independently freeze held-out benchmark protocol and preserve existing development results.

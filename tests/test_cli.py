@@ -199,3 +199,97 @@ def test_cli_scan_single_file_django_root_urlconf_dunder_name():
     )
     assert vuln_proc.returncode == 1, vuln_proc.stderr + vuln_proc.stdout
     assert "SQL_INJECTION" in vuln_proc.stdout
+
+
+# Shared exit-policy checks use synthetic results, never remote network traffic.
+@pytest.mark.parametrize("command", ["scan", "scan-url"])
+@pytest.mark.parametrize("severity,threshold,incomplete,expected", [
+    (None, None, False, 0),
+    ("HIGH", None, False, 1),
+    ("MEDIUM", None, False, 0),
+    ("CRITICAL", None, False, 1),
+    ("HIGH", "CRITICAL", False, 0),
+    ("LOW", "low", False, 1),
+    ("INFO", "INFO", False, 1),
+    (None, None, True, 2),
+    ("CRITICAL", "LOW", True, 2),
+])
+def test_shared_cli_exit_policy(command, severity, threshold, incomplete, expected, tmp_path, monkeypatch):
+    from security_scanner.models.finding import Finding, Severity, VulnerabilityType
+    from security_scanner.models.scan_result import ScanResult
+
+    monkeypatch.chdir(tmp_path)
+    result = ScanResult("synthetic", incomplete=incomplete)
+    if severity:
+        result.findings.append(Finding(
+            VulnerabilityType.DEBUG_MODE, Severity[severity], "", "fixture.py", 1,
+            "synthetic", "synthetic finding", "synthetic remediation",
+        ))
+    target = "security_scanner.core.source_scan.scan_source" if command == "scan" else "webvenom.cli.scan_remote_url"
+    argv = ["scan", "fixture.py", "--static-only"] if command == "scan" else ["scan-url", "http://127.0.0.1/"]
+    if threshold:
+        argv += ["--fail-on", threshold]
+    with patch(target, return_value=result), patch("webvenom.cli.print_report"):
+        with pytest.raises(SystemExit) as exc:
+            main(argv)
+    assert exc.value.code == expected
+
+
+@pytest.mark.parametrize("command", ["scan", "scan-url"])
+@pytest.mark.parametrize("failure", ["scan", "report"])
+def test_shared_cli_operational_errors(command, failure, tmp_path, monkeypatch):
+    from security_scanner.models.scan_result import ScanResult
+
+    monkeypatch.chdir(tmp_path)
+    target = "security_scanner.core.source_scan.scan_source" if command == "scan" else "webvenom.cli.scan_remote_url"
+    argv = ["scan", "fixture.py", "--static-only"] if command == "scan" else ["scan-url", "http://127.0.0.1/"]
+    argv += ["--json", "report.json"]
+    with patch(target, return_value=ScanResult("synthetic"),
+               side_effect=OSError("synthetic failure") if failure == "scan" else None), \
+            patch("webvenom.cli.print_report"), \
+            patch("webvenom.cli.save_json_report", side_effect=OSError("synthetic report failure")):
+        with pytest.raises(SystemExit) as exc:
+            main(argv)
+    assert exc.value.code == 2
+
+
+@pytest.mark.parametrize("command", ["scan", "scan-url"])
+def test_shared_cli_threshold_config_and_override(command, tmp_path, monkeypatch):
+    from security_scanner.models.finding import Finding, Severity, VulnerabilityType
+    from security_scanner.models.scan_result import ScanResult
+
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / ".webvenomrc").write_text('{"fail_on": "CRITICAL"}', encoding="utf-8")
+    finding = Finding(VulnerabilityType.DEBUG_MODE, Severity.HIGH, "", "fixture.py", 1,
+                      "synthetic", "synthetic finding", "synthetic remediation")
+    target = "security_scanner.core.source_scan.scan_source" if command == "scan" else "webvenom.cli.scan_remote_url"
+    argv = ["scan", "fixture.py", "--static-only"] if command == "scan" else ["scan-url", "http://127.0.0.1/"]
+    with patch(target, side_effect=lambda *a, **kw: ScanResult("synthetic", findings=[finding])) as scan, \
+            patch("webvenom.cli.print_report"):
+        with pytest.raises(SystemExit) as exc:
+            main(argv)
+        assert exc.value.code == 0
+        with pytest.raises(SystemExit) as exc:
+            main(argv + ["--fail-on", "HIGH"])
+        assert exc.value.code == 1
+        (tmp_path / ".webvenomrc").write_text('{"fail_on": "invalid"}', encoding="utf-8")
+        with pytest.raises(SystemExit) as exc:
+            main(argv)
+        assert exc.value.code == 2
+        assert scan.call_count == 2
+
+
+def test_local_display_filter_cannot_hide_exit_failure(tmp_path, monkeypatch):
+    from security_scanner.models.finding import Finding, Severity, VulnerabilityType
+    from security_scanner.models.scan_result import ScanResult
+
+    monkeypatch.chdir(tmp_path)
+    finding = Finding(VulnerabilityType.DEBUG_MODE, Severity.HIGH, "", "fixture.py", 1,
+                      "synthetic", "synthetic finding", "synthetic remediation")
+    result = ScanResult("synthetic", findings=[finding])
+    with patch("security_scanner.core.source_scan.scan_source", return_value=result), patch("webvenom.cli.print_report"):
+        with pytest.raises(SystemExit) as exc:
+            main(["scan", "fixture.py", "--static-only", "--severity", "CRITICAL"])
+    assert exc.value.code == 1
+    assert result.findings == []
+    assert result.warnings
