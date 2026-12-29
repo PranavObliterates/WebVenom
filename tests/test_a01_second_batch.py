@@ -41,12 +41,49 @@ def test_tar_unrelated_binding_and_delayed_call():
         assert not any(f.rule_id == "WV-A01-TARLINK-001" for f in analyze_route("/", "app.py", source))
 
 
+
+TEMPDIR = "import os as system\nimport tempfile as temp\nsystem.chmod('/fixture/shared', 0o777)\nfd = temp.mkstemp(dir='/fixture/shared')"
+TEMP_RULE = "WV-A01-TEMPDIR-001"
+
+
+@pytest.mark.parametrize("source", [
+    TEMPDIR,
+    TEMPDIR.replace("fd = temp.mkstemp", "fd = temp.NamedTemporaryFile"),
+    "from os import chmod\nfrom tempfile import mkstemp\nchmod('/fixture/shared', 0o703)\nmkstemp(dir='/fixture/shared')",
+])
+def test_insecure_temp_directory_positive(source):
+    matches = [f for f in analyze_route("/", "app.py", source) if f.rule_id == TEMP_RULE]
+    assert len(matches) == 1
+    assert matches[0].cwe == "CWE-379" and matches[0].status == "potential"
+    assert category_for(matches[0], "2025").startswith("A01:2025")
+    assert category_for(matches[0], "2021").startswith("A01:2021")
+
+
+@pytest.mark.parametrize("source", [
+    TEMPDIR.replace("0o777", "0o700"),
+    TEMPDIR.replace("0o777", "0o1777"),
+    TEMPDIR.replace("0o777", "0o775"),
+    TEMPDIR.replace("0o777", "mode"),
+    TEMPDIR.replace("dir='/fixture/shared'", "dir='/fixture/other'"),
+    TEMPDIR.replace("dir='/fixture/shared'", "dir=directory"),
+    TEMPDIR.replace("fd = ", "system.chmod('/fixture/shared', 0o700)\nfd = "),
+    TEMPDIR.replace("fd = ", "temp = custom\nfd = "),
+    TEMPDIR.replace("system.chmod", "system = custom\nsystem.chmod"),
+    TEMPDIR.replace("import tempfile as temp", "import other as temp"),
+    TEMPDIR.replace("system.chmod", "system.mkdir"),
+    TEMPDIR.replace("dir='/fixture/shared'", "dir='/fixture/shared', **options"),
+    TEMPDIR.replace("fd = ", "if enabled:\n    fd = "),
+])
+def test_insecure_temp_directory_negative_or_ambiguous(source):
+    assert not any(f.rule_id == TEMP_RULE for f in analyze_route("/", "app.py", source))
+
+
 def test_all_formats_and_coverage(tmp_path, monkeypatch):
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     source = tmp_path / "app.py"
-    source.write_text(TAR + "\nfrom flask import send_file\nsend_file('credentials.json')\n# token: " + MARKER, encoding="utf-8")
+    source.write_text(TAR + "\nfrom flask import send_file\nsend_file('credentials.json')\n# token: " + MARKER + "\n" + TEMPDIR, encoding="utf-8")
     result = scan_source(str(source))
-    expected = {"WV-A01-SENDPRIVATE-001", "WV-A01-TARLINK-001", "WV-A01-COMMENT-001"}
+    expected = {"WV-A01-SENDPRIVATE-001", "WV-A01-TARLINK-001", "WV-A01-COMMENT-001", TEMP_RULE}
     assert expected <= {f.rule_id for f in result.findings}
     data = generate_json_report(result)
     html = generate_html_report(result)
@@ -59,7 +96,10 @@ def test_all_formats_and_coverage(tmp_path, monkeypatch):
         for rule in expected:
             assert rule in output
     rows = {r["cwe"]: r for r in cwe_coverage(result)}
-    for cwe in ("CWE-59", "CWE-552", "CWE-615"):
+    for cwe in ("CWE-59", "CWE-552", "CWE-615", "CWE-379"):
         assert rows[cwe]["state"] == "attempted" and rows[cwe]["findings"] == 1
-    assert len([r for r in rows.values() if r["category"].startswith("A01:2025") and r["candidate_modes"]]) == 14
-    assert all(r["category"].startswith("A01:2025") for r in coverage_matrix(result) if r["cwe"] in ("CWE-59", "CWE-552", "CWE-615"))
+    historical = {22, 59, 200, 219, 352, 377, 548, 552, 601, 615, 732, 862, 918, 1275}
+    available = {int(r["cwe"].split("-")[1]) for r in rows.values()
+                 if r["category"].startswith("A01:2025") and r["candidate_modes"]}
+    assert historical | {379} <= available
+    assert all(r["category"].startswith("A01:2025") for r in coverage_matrix(result) if r["cwe"] in ("CWE-59", "CWE-552", "CWE-615", "CWE-379"))

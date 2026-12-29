@@ -26,7 +26,7 @@ CWE_MODES = {
     22: ("sast",), 601: ("sast",), 352: ("framework-config",), 862: ("authorization",),
     200: ("dast",), 209: ("dast",),
     219: ("sast",), 377: ("sast",), 548: ("sast",), 732: ("sast",),
-    59: ("sast",), 552: ("sast",), 615: ("sast",),
+    59: ("sast",), 552: ("sast",), 615: ("sast",), 379: ("sast",),
     918: ("sast",), 1275: ("dast",), 489: ("framework-config",), 614: ("dast",),
     942: ("framework-config", "dast"), 1004: ("dast",), 611: ("sast",),
     1357: ("dependencies",), 1395: ("osv",), 327: ("sast",), 338: ("sast",),

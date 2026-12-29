@@ -83,6 +83,38 @@ def analyze_access_control(parsed, endpoint, file_path):
             emit(node, "WV-A01-TEMP-001", "CWE-377", "non-atomic-tempfile-name",
                  "tempfile.mktemp returns a name without atomically reserving it; subsequent use may be unsafe.",
                  "Create temporary files atomically with mkstemp or NamedTemporaryFile and manage cleanup.")
+    # Only adjacent, straight-line statements in a module or function qualify.
+    # An explicit chmod is stronger evidence than mkdir's requested mode,
+    # which can be masked by umask. No directory is inspected or created.
+    for scope in ast.walk(parsed.tree):
+        if not isinstance(scope, (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        for before, after in zip(scope.body, scope.body[1:]):
+            if not isinstance(before, ast.Expr) or not isinstance(before.value, ast.Call):
+                continue
+            change = before.value
+            if (not imported(change.func, "os.chmod") or len(change.args) != 2
+                    or change.keywords):
+                continue
+            directory, mode = map(literal, change.args)
+            if (not isinstance(directory, str) or not directory.startswith("/")
+                    or directory.startswith("//") or "\\x00" in directory
+                    or ".." in PurePosixPath(directory).parts
+                    or type(mode) is not int or not 0 <= mode <= 0o7777
+                    or mode & 0o003 != 0o003 or mode & 0o1000):
+                continue
+            if not isinstance(after, (ast.Expr, ast.Assign, ast.AnnAssign)):
+                continue
+            create = after.value
+            if (not isinstance(create, ast.Call) or create.args
+                    or any(kw.arg is None for kw in create.keywords)
+                    or not imported(create.func, "tempfile.mkstemp", "tempfile.NamedTemporaryFile")):
+                continue
+            if literal(arg(create, 0, "dir")) != directory:
+                continue
+            emit(create, "WV-A01-TEMPDIR-001", "CWE-379", "explicit-insecure-temp-directory",
+                 "A temporary-file helper uses the same literal directory immediately after chmod grants other users write and search permissions without the sticky bit. Effective permissions and runtime reachability are not established.",
+                 "Use a private service-owned temporary directory and verify its effective permissions and ownership.")
     # An explicitly unrestricted tar extraction can resolve archive links outside
     # the destination. Restrict to a resolved context manager and its first
     # statement; do not guess the identity of arbitrary extractall methods.
