@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<title>WebVenom · Report review</title>
+<style>
+body{font:16px/1.6 system-ui;color:#e6edf8;background:#101827;margin:5vh auto;padding:0 5%;max-width:960px}
+header,small{color:#64e6c5;letter-spacing:.1em}h1{font-size:clamp(30px,5vw,48px);margin:12px 0}
+form,article{background:#19263b;border:1px solid #31425a;border-radius:14px;padding:20px;margin:14px 0;overflow-wrap:anywhere}
+label{max-width:100%;grid-template-columns:minmax(0,1fr);display:inline-grid;gap:6px;margin:8px 18px 8px 0}input,select,button{font:inherit;max-width:100%;border-radius:6px;padding:6px;box-sizing:border-box}
+button{background:#64e6c5;border:none;padding:9px 20px;font-weight:bold;cursor:pointer}
+p{color:#bdcbe0}summary{cursor:pointer}output{display:block;font-weight:bold;margin:20px 0}
+</style>
+<header>WEBVENOM / OFFLINE REVIEW</header>
+<h1>What changed?</h1>
+<p>Choose two complete JSON reports from the same project and settings. Files stay in this tab. A missing finding does not prove a fix.</p>
+<form id="reports">
+<label>Baseline<input type="file" required accept=".json" id="before"></label>
+<label>Current<input type="file" required accept=".json" id="after"></label>
+<button>Compare</button></form>
+<output id="stats" aria-live="polite"></output>
+<label>Show<select id="filter"><option>All</option><option>New</option><option>Unchanged</option><option>No longer reported</option></select></label>
+<section id="rows"></section>
+<script>
+function compare(a,b){
+  for(const r of [a,b]){
+    if(r?.incomplete!==false || !r.app_name || !Array.isArray(r.scan_modes) ||
+       !r.owasp_edition || !Array.isArray(r.findings) || r.summary?.total_issues!==r.findings.length ||
+       r.findings.some(x=>!x?.rule_id || !x.severity))
+      throw Error('Use complete WebVenom JSON reports with valid totals.')
+  }
+  const scope=r=>JSON.stringify([r.app_name,r.owasp_edition,[...r.scan_modes].sort()])
+  if(scope(a)!==scope(b)) throw Error('Project, edition or scan modes differ.')
+  const key=x=>JSON.stringify([x.rule_id,x.source,x.file,x.line,x.endpoint,x.severity,x.subtype])
+  const pool=new Map()
+  for(const x of a.findings){
+    const k=key(x)
+    if(!pool.has(k)) pool.set(k,[])
+    pool.get(k).push(x)
+  }
+  const result=b.findings.map(x=>[pool.get(key(x))?.pop()?'Unchanged':'New',x])
+  for(const group of pool.values()) for(const x of group) result.push(['No longer reported',x])
+  return result
+}
+</script>
+<script>
+const get=id=>document.getElementById(id)
+let data=[], revision=0
+function render(){
+  get('rows').replaceChildren()
+  for(const [state,x] of data){
+    if(get('filter').value!=='All' && get('filter').value!==state) continue
+    const card=document.createElement('article')
+    for(const [tag,value] of [['small',state+' · '+x.severity],['h3',x.rule_id],
+      ['p',[x.file,x.line,x.endpoint].filter(Boolean).join(' · ')],['div',x.fix||'No recommendation recorded.']]){
+      const el=document.createElement(tag)
+      el.textContent=value
+      card.append(el)
+    }
+    get('rows').append(card)
+  }
+}
+get('filter').onchange=render
+function reset(){
+  revision++
+  data=[]
+  get('stats').textContent=''
+  get('filter').value='All'
+  render()
+}
+get('reports').onchange=reset
+get('reports').onsubmit=async event=>{
+  event.preventDefault()
+  reset()
+  const id=revision
+  try{
+    const [a,b]=await Promise.all(['before','after'].map(async name=>JSON.parse(await get(name).files[0].text())))
+    if(id!==revision) return
+    data=compare(a,b)
+    get('stats').textContent=a.findings.length+' → '+b.findings.length+' findings · '+
+      ['New','Unchanged','No longer reported'].map(s=>s+' '+data.filter(([t])=>s===t).length).join(' · ')
+    render()
+  }catch(e){if(id===revision) get('stats').textContent=e instanceof SyntaxError?'Invalid JSON file.':e.message}
+}
+</script></html>

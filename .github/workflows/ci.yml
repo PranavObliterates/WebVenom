@@ -51,7 +51,7 @@ jobs:
       - name: Install package and test dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install -e ".[dev]"
+          pip install -c requirements-ci.txt -e ".[dev]"
 
       - name: Verify CLI entrypoint
         run: |
@@ -59,7 +59,11 @@ jobs:
           webvenom --help
 
       - name: Run test suite
-        run: pytest -v
+        run: |
+          python -m coverage run --source=webvenom,security_scanner -m pytest -v
+          python -m coverage report --fail-under=70
+      - name: Verify offline comparison
+        run: node --test tests/review.test.cjs
 
       - name: Run evaluation benchmarks
         run: |
@@ -83,7 +87,7 @@ jobs:
         env:
           WEBVENOM_REQUIRE_BROWSER: "1"
         run: |
-          python -m pytest -v tests/test_browser_qualification.py tests/test_remote_dast.py
+          python -m pytest -v tests/test_browser_qualification.py tests/test_remote_dast.py tests/test_review_browser.py
       - name: Repeat browser qualification in a loopback-only network namespace
         run: |
           PYTHON_BIN="$(command -v python)"
@@ -93,3 +97,20 @@ jobs:
             test -z "$(ip route show default)"
             exec runuser -u "$1" -- env WEBVENOM_REQUIRE_BROWSER=1 "$2" -m pytest -v tests/test_browser_qualification.py
           ' _ "$(id -un)" "$PYTHON_BIN"
+
+  portable-package:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-24.04]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install .
+      - run: python -m pip check
+      - run: webvenom --version
+      - run: webvenom --help
+      - run: python -c "import importlib.util; assert importlib.util.find_spec('google.genai') is None if importlib.util.find_spec('google') else True"
+      - run: python -c "from security_scanner.reporting import pdf_report"
