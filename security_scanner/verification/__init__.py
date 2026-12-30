@@ -3,20 +3,35 @@
 from collections.abc import Iterable, Mapping
 from typing import get_args, get_origin
 
-from ..models.finding import Finding, Severity, VulnerabilityType as VT
+from ..models.finding import Finding, Severity
+from ..models.finding import VulnerabilityType as VT
 from ..models.owasp import EDITIONS
 from ..models.owasp2025_cwes import CWE_CATEGORY
-from ..models.scan_result import ScanResult, ControlOutcome
+from ..models.scan_result import ControlOutcome, ScanResult
 from .checks import CHECKS
 
 _BY_NAME = {check.key: check for check in CHECKS}
 _DEFAULTS = {
     1: VT.BROKEN_ACCESS_CONTROL,
+    2: VT.SECURITY_MISCONFIGURATION,
+    3: VT.SUPPLY_CHAIN_FAILURE,
+    4: VT.WEAK_CRYPTO,
     5: VT.INPUT_VALIDATION,
     6: VT.INSECURE_DESIGN,
     7: VT.AUTHENTICATION_FAILURE,
+    8: VT.DATA_INTEGRITY_FAILURE,
+    9: VT.SECURITY_LOGGING_FAILURE,
+    10: VT.EXCEPTIONAL_CONDITION,
 }
-_FAMILIES = {79: VT.XSS, 83: VT.XSS, 89: VT.SQL_INJECTION, 88: VT.COMMAND_INJECTION}
+_FAMILIES = {
+    77: VT.COMMAND_INJECTION,
+    80: VT.XSS,
+    86: VT.XSS,
+    79: VT.XSS,
+    83: VT.XSS,
+    89: VT.SQL_INJECTION,
+    88: VT.COMMAND_INJECTION,
+}
 
 
 def control_catalog() -> list[dict]:
@@ -143,3 +158,27 @@ def verify_controls(
                 )
             )
     return result
+
+
+def verify_category(
+    app_name: str,
+    category: str,
+    observations: Mapping[str, list[dict]],
+    *,
+    owasp_edition: str = "2025",
+) -> ScanResult:
+    """Require every Python policy check for one 2025 category.
+
+    This runs no scanner and cannot validate manual tasks. The edition controls
+    finding classification only. Missing controls stay visible as incomplete.
+    """
+    from .review import review_plan
+
+    if not isinstance(category, str) or not isinstance(observations, Mapping):
+        raise TypeError("Expected a category code and an observation mapping")
+    required = {row["control"] for row in review_plan(category) if row["control"]}
+    if set(observations) - required:
+        raise ValueError("Observation outside the selected category")
+    return verify_controls(
+        app_name, observations, required=required, owasp_edition=owasp_edition
+    )

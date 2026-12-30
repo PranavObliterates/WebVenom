@@ -1,6 +1,8 @@
 """One representation of control execution for all exporters."""
 
+from ..models.owasp2025_cwes import CWE_GROUPS
 from .checks import CHECKS
+from .review import review_plan
 
 
 def control_evidence(result):
@@ -26,6 +28,43 @@ def control_evidence(result):
     return rows
 
 
+def control_summary(result):
+    """Separate policy execution from scanner capabilities and manual work.
+
+    Within selected 2025 categories, each identifier has one review task.
+    Counts of mismatches also include incomplete checks with failed rows.
+    """
+    outcomes = {item.name: item for item in result.control_results}
+    if not outcomes:
+        return []
+    summary = []
+    for number in CWE_GROUPS:
+        category = f"A{number:02}"
+        tasks = review_plan(category)
+        available = [t["control"] for t in tasks if t["control"]]
+        selected = [outcomes[name] for name in available if name in outcomes]
+        if not selected:
+            continue
+        summary.append(
+            {
+                "category": f"{category}:2025",
+                "listed": len(tasks),
+                "available": len(available),
+                "selected": len(selected),
+                "matched": sum(r.state == "matched" for r in selected),
+                "mismatch": sum(r.state == "mismatch" for r in selected),
+                "incomplete": sum(r.state == "incomplete" for r in selected),
+                "with_failed_rows": sum(bool(r.failed) for r in selected),
+                "scanner_only": sum(
+                    not t["control"] and bool(t["scanner_modes"]) for t in tasks
+                ),
+                "manual": sum(t["scope"] == "manual" for t in tasks),
+                "outside_python": sum(t["scope"] == "outside-python" for t in tasks),
+            }
+        )
+    return summary
+
+
 def evidence_lines(result):
     rows = control_evidence(result)
     complete = sum(row["state"] != "incomplete" for row in rows)
@@ -34,6 +73,15 @@ def evidence_lines(result):
         f"({len(CHECKS)} available). Results apply only to supplied cases. "
         "ASVS references identify related requirements. No certification is implied."
     )
+    for item in control_summary(result):
+        yield (
+            f"{item['category']} | {item['listed']} listed | "
+            f"{item['selected']} of {item['available']} policy checks selected | "
+            f"{item['matched']} matched | {item['incomplete']} incomplete | "
+            f"{item['with_failed_rows']} with mismatches including incomplete cases | "
+            f"{item['scanner_only']} scanner only | {item['manual']} manual | "
+            f"{item['outside_python']} outside Python"
+        )
     for row in rows:
         yield (
             f"{row['rule_id']} | {row['name']} | {row['cwe']} | ASVS {row['asvs'] or 'unmapped'} | "

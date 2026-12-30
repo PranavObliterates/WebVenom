@@ -1,4 +1,4 @@
-"""Python review scope for the four largest OWASP Top 10:2025 category lists.
+"""Python review scope for OWASP Top 10:2025.
 
 Review instructions supplement scanner candidates and control tests. They never
 supply execution credit. Use synthetic records, inert text and recorded decisions.
@@ -12,12 +12,17 @@ from .checks import CHECKS
 _OUTSIDE = {
     103: "Review the Java Struts validate method against the form specification.",
     104: "Verify validation inheritance in the Java Struts form model.",
-    564: "Inspect parameter binding in the Hibernate component.",
     382: "Review JVM exit usage against the Java EE container lifecycle.",
+    397: "Review declared checked exception types in components with a throws clause. Python has none.",
+    476: "Review native extension pointer handling with its maintainer. Python None tests cannot establish native pointer safety.",
+    484: "Review switch fallthrough in a language with implicit continuation. Python match does not fall through.",
+    564: "Inspect parameter binding in the Hibernate component.",
+    926: "Review exported Android components and their permission enforcement with Android tooling.",
+    1174: "Verify ASP.NET model validation and rejection before state changes in its native framework.",
 }
 
 _REVIEW = {
-    # A01. For each role compare one allowed and one denied decision.
+    # A01
     22: "Check resolved paths against the designated root for every file operation.",
     23: "Verify relative input resolves within its assigned root after normalization.",
     36: "Check absolute file references against the platform's allowed roots.",
@@ -58,7 +63,63 @@ _REVIEW = {
     918: "Check destination policy and redirect decisions using a stub transport.",
     922: "Verify permissions, retention and protection of stored private fixture records.",
     1275: "Compare each cookie's SameSite policy with its documented cross-site use.",
-    # A05. Compare the intended structure to a captured representation without evaluation.
+    # A02
+    5: "Check that deployed Java transport constraints cover every protected path and method.",
+    11: "Confirm the effective ASP.NET production profile disables compilation debugging.",
+    13: "Review all connection string providers and verify that no password literal is distributed.",
+    15: "Compare externally writable settings with approved runtime customization boundaries.",
+    16: "Group effective configuration findings by their concrete weaknesses. No standalone test applies to this category.",
+    260: "Review configuration templates and deployment files for managed password references.",
+    315: "Check the fields serialized into outgoing cookies against the data classification policy.",
+    489: "Compare production debugger and diagnostic routes with the deployment profile.",
+    526: "Inventory process environment inputs and child inheritance of sensitive fields without recording values.",
+    547: "Compare each security threshold under two distinct approved configuration profiles.",
+    611: "Verify external resource resolution is disabled on all XML parsing paths.",
+    614: "Check the Secure attribute for every sensitive cookie in the intended deployment.",
+    776: "Verify the parser rejects DTD input or enforces documented resource limits. Never induce exhaustion.",
+    942: "Compare credentialed cross-origin decisions with the exact permitted origin inventory.",
+    1004: "Review script access to session cookies and confirm HttpOnly on each protected cookie.",
+    # A03
+    447: "Compare user-visible security actions with supported behavior in the shipped build. Preserve the published 447 entry separately from 477.",
+    1035: "Reconcile this historical grouping with member advisories. Never score a grouping again as a separate weakness.",
+    1104: "Establish supported versions and retirement dates from the maintainer for every shipped component.",
+    1329: "Require an exercised update or replacement path for each deployed component.",
+    1357: "Verify each artifact source and approval decision, including transitive dependencies.",
+    1395: "Reconcile the deployed inventory with dated advisories, affected versions and applicable mitigations.",
+    # A04
+    261: "Verify password storage uses the approved one-way profile and review migration of legacy records.",
+    296: "Check the trust anchors and full chain decisions from the configured standard validator.",
+    319: "Compare every classified transfer with the approved secure transport inventory.",
+    320: "Review key management against its lifecycle policy. This grouping has no standalone check.",
+    321: "Trace key references to managed providers. Do not collect key material.",
+    322: "Check that peer identity was verified before a protected channel was established.",
+    323: "Inspect uniqueness enforcement and provider restart guarantees for single-use values without exporting them.",
+    324: "Reconcile provider usage timestamps with the approved lifecycle and operation-specific expiry rules.",
+    325: "Require documented provider completion before committing protected data.",
+    326: "Obtain independent approval for the effective security profile and its expiration date.",
+    327: "Compare each algorithm identifier with the approved purpose-specific policy.",
+    328: "Verify effective hash profiles for each documented non-password purpose.",
+    329: "Obtain provider documentation for initialization guarantees in any approved legacy profile. Escalate undocumented custom generation.",
+    330: "Confirm the provider used for each unpredictable application value and check its failure path.",
+    331: "Require independent entropy-source assurance from the platform or provider. Samples cannot establish this.",
+    332: "Review generator initialization and readiness against the referenced platform assurance report.",
+    334: "Compare the documented output size and representation with the approved application profile.",
+    335: "Review seeding ownership and lifecycle against the provider contract. Require managed initialization.",
+    336: "Verify per-instance initialization and approved process restart behavior with provider documentation.",
+    337: "Review platform seeding provenance with the provider. Do not request seed values.",
+    338: "Check that security-sensitive operations use approved system randomness services.",
+    340: "Review identifier generation and independent access controls with the platform owner.",
+    342: "Require assurance documentation about generator independence and state management. Do not infer it from samples.",
+    347: "Review trusted identity binding and mandatory verification before accepting signed data.",
+    523: "Verify the entire credential transfer route is protected, including intermediate service hops.",
+    757: "Compare recorded negotiated profiles to policy and confirm no unauthorized fallback.",
+    759: "Verify password storage profiles require individual salts. Record only configuration metadata.",
+    760: "Confirm provider-managed independent salt generation and review deployment overrides.",
+    780: "Check approved encryption padding profiles for applicable RSA operations using provider configuration.",
+    916: "Reconcile the effective password storage cost parameters with approved versioned minima.",
+    1240: "Verify use of the reviewed provider build and the intended implementation for each operation.",
+    1241: "Verify the configured randomness mechanism against the approved provider and its assurance documentation.",
+    # A05
     20: "Check declared types, ranges and cross-field constraints at the service boundary.",
     74: "Identify each interpreter boundary and verify data remains separate from instructions.",
     76: "Check that equivalent encodings are normalized consistently before validation.",
@@ -78,8 +139,6 @@ _REVIEW = {
     96: "Compare generated source artifacts with approved templates before compilation.",
     97: "Check the serving configuration for include processing on user content.",
     98: "Compare PHP include records with trusted paths and verify the source of selection.",
-    493: "Confirm designated public JVM instance fields cannot be reassigned. Inspect referenced mutable objects separately.",
-    500: "Confirm public JVM static fields are final and separately review mutable shared contents.",
     99: "Compare external resource keys with permitted internal identifiers.",
     112: "Check XML schema enforcement and rejection of an incomplete fixture record.",
     113: "Verify field validation and the final header count on a local response object.",
@@ -89,11 +148,13 @@ _REVIEW = {
     129: "Check zero, last, negative and exclusive upper index decisions.",
     159: "Check that invalid delimiters produce the documented safe validation error.",
     470: "Compare selectable classes with the approved dispatch table.",
+    493: "Confirm designated public JVM instance fields cannot be reassigned. Inspect referenced mutable objects separately.",
+    500: "Confirm public JVM static fields are final and separately review mutable shared contents.",
     610: "Check externally selected references against the authorized resource domain.",
     643: "Verify XPath variables are supplied independently of the expression template.",
     644: "Check response metadata for the intended content type and encoding context.",
     917: "Trace expression templates to trusted sources and verify separate value binding.",
-    # A06. Verify the assumptions in the product's design and state model.
+    # A06
     73: "Compare storage names with the server-managed resource namespace.",
     183: "Diff the deployed allowlist against the documented approved values.",
     256: "Review credential representations and authorized storage locations without values.",
@@ -132,7 +193,7 @@ _REVIEW = {
     1021: "Check frame-ancestor policy on every document against trusted embedding origins.",
     1022: "Review new-window links for isolation of the originating browsing context.",
     1125: "Compare enabled routes and components with the deployment inventory.",
-    # A07. Use disposable identities and metadata only, never authentication material.
+    # A07
     258: "Check whether empty initial passwords are rejected by the configuration loader.",
     259: "Verify password sources use managed references throughout the deployment.",
     287: "Map all identity entry points to documented proof requirements.",
@@ -169,14 +230,56 @@ _REVIEW = {
     1391: "Verify weak credential rejection at enrollment, change and recovery.",
     1392: "Reconcile enabled accounts with the vendor default account inventory.",
     1393: "Verify obligatory replacement of default passwords before activation.",
+    # A08
+    345: "Reconcile accepted records with authenticated source and verification receipts for the same record version.",
+    353: "Confirm the integrity check is mandatory on every in-scope artifact channel.",
+    426: "Check the ordered search path and verify the actual selected provider origin.",
+    427: "Verify effective write permissions on every resolved search directory.",
+    494: "Verify the immutable artifact identity against an independently trusted manifest before activation.",
+    502: "Review the accepted serialization formats, allowed types and validation of untrusted records.",
+    506: "Refer unknown components for authorized provenance and source review. An inventory cannot establish intent.",
+    509: "Require endpoint security review and trusted provenance evidence. Never execute an unknown sample.",
+    565: "Review which cookies are consumed before validation and how their integrity is established.",
+    784: "Trace cookie-based decisions to the verified identity and backend authority.",
+    829: "Reconcile loaded extension versions with the reviewed component manifest.",
+    830: "Inspect final web asset origins, pinned revisions and the effective integrity policy in the browser.",
+    915: "Verify server-side field binding against permitted changes and compare the persisted state.",
+    # A09
+    117: "Compare inert multiline canaries with the physical log output and parsed event count.",
+    221: "Reconcile expected event IDs with the collected records across transport and rotation.",
+    223: "Require the documented fields on each security event and verify their meaning for the event type.",
+    532: "Review redaction at every destination including structured metadata, exceptions and secondary sinks.",
+    778: "Verify every required event class reaches the expected sink and escalation path.",
+    # A10
+    209: "Inspect error content and metadata for restricted fixture markers at each external boundary.",
+    215: "Check diagnostic output and debug snapshots for restricted markers without retaining payloads.",
+    234: "Omit one required fixture parameter and verify a documented error before state changes.",
+    235: "Supply an extra inert field and check rejection or explicitly documented disregard.",
+    248: "Confirm every scheduled fault reaches the expected handling boundary and response path.",
+    252: "Observe failed operation results and verify no dependent state change follows an unchecked result.",
+    274: "Verify that a failed privilege transition stops every privileged action.",
+    280: "Check an access denial on a resource leaves the protected operation uncommitted.",
+    369: "Test zero and nonzero denominators against the declared result or error contract.",
+    390: "Review detected failures for a documented action and recovery path.",
+    391: "Historical deprecated identifier. Trace applicable checks to current specific weaknesses without double credit.",
+    394: "Verify unexpected return codes follow a documented safe path and preserve state.",
+    396: "Review broad exception handlers and verify which exception classes they can safely handle.",
+    460: "Verify acquired resources are released on every exception path and compare post-failure inventories.",
+    478: "Exercise an unknown selector and verify entry into the specified default handler.",
+    550: "Compare server error output with the approved generic response and diagnostic disclosure policy.",
+    636: "Ensure failed authorization infrastructure denies access and preserves transaction state.",
+    703: "Review the fault model for every trust boundary and map concrete conditions to handling tests.",
+    754: "Review detection of rare status values and unexpected dependency outcomes before state changes.",
+    755: "Compare persistent state before and after rollback in interrupted operations.",
+    756: "Verify the expected custom error view and status are returned in production mode.",
 }
 
 
 def review_plan(category: str | None = None) -> list[dict]:
     """Return 2025 review tasks. Scope describes library support, never compliance."""
-    groups = {f"A{n:02}": n for n in (1, 5, 6, 7)}
+    groups = {f"A{n:02}": n for n in CWE_GROUPS}
     if category is not None and category not in groups:
-        raise ValueError("Choose A01, A05, A06 or A07")
+        raise ValueError("Unknown OWASP category")
     checks = {c.cwe: c for c in CHECKS}
     rows = []
     for code, number in groups.items():

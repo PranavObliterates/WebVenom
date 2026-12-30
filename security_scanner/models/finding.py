@@ -36,6 +36,8 @@ class VulnerabilityType(Enum):
     SECURITY_LOGGING_FAILURE = "SECURITY_LOGGING_FAILURE"
     BROKEN_ACCESS_CONTROL = "BROKEN_ACCESS_CONTROL"
     EXCEPTIONAL_CONDITION = "EXCEPTIONAL_CONDITION"
+    SECURITY_MISCONFIGURATION = "SECURITY_MISCONFIGURATION"
+    DATA_INTEGRITY_FAILURE = "DATA_INTEGRITY_FAILURE"
     XML_INJECTION = "XML_INJECTION"
     SUPPLY_CHAIN_FAILURE = "SUPPLY_CHAIN_FAILURE"
     AUTHENTICATION_FAILURE = "AUTHENTICATION_FAILURE"
@@ -43,6 +45,8 @@ class VulnerabilityType(Enum):
     @property
     def owasp_category(self) -> str:
         mapping = {
+            VulnerabilityType.SECURITY_MISCONFIGURATION: "A05:2021 - Security Misconfiguration",
+            VulnerabilityType.DATA_INTEGRITY_FAILURE: "A08:2021 - Software and Data Integrity Failures",
             VulnerabilityType.XML_INJECTION: "A05:2021 - Security Misconfiguration",
             VulnerabilityType.SUPPLY_CHAIN_FAILURE: "A06:2021 - Vulnerable and Outdated Components",
             VulnerabilityType.AUTHENTICATION_FAILURE: "A07:2021 - Identification and Authentication Failures",

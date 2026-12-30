@@ -31,14 +31,48 @@ result = verify_controls(
 )
 save_pdf_report(result, "controls.pdf", offline=True)
 assert not result.incomplete and not result.findings
-print([task for task in review_plan("A01") if task["scope"] == "manual"])
+print([task["cwe"] for task in review_plan("A01") if not task["control"]])
 print({item["name"]: item["fields"] for item in control_catalog()})
 ```
+
+## Run one category at a time
+
+Choose the category before collecting observations. Freeze the inventory of application fixtures and expected outcomes separately from the software that records decisions. The following example deliberately supplies one of the 17 A01 policy checks. It demonstrates why a matching decision can still leave the review incomplete.
+
+```python
+import json
+from webvenom import generate_json_report, review_plan, verify_category
+
+observations = {
+    "access_matrix": [{
+        "operations": ["read", "edit"], "allowed": ["read"],
+        "granted": ["read"], "denied": ["edit"],
+    }]
+}
+review = verify_category("synthetic", "A01", observations)
+summary, = json.loads(generate_json_report(review))["control_summary"]
+assert review.incomplete and not review.findings
+assert summary["matched"] == 1 and summary["incomplete"] == 16
+assert summary["scanner_only"] == 23
+remaining = [task for task in review_plan("A01") if not task["control"]]
+assert len(remaining) == 23
+```
+
+Use `verify_category` for every available policy check within a single category. A foreign check name raises an error. A full selection includes optional companion technologies. If these do not apply, use `verify_controls` for the explicitly scoped subset and document the exclusions separately. Do not fill gaps with invented records. Results cannot establish whether every required application case was supplied.
+
+JSON `control_summary` and SARIF `runs[0].properties.controlSummary` list selected categories using 2025 identifiers even when findings use the 2021 edition. HTML and PDF show the same denominators. Each row satisfies the following identities.
+
+- `listed = available + scanner_only + manual + outside_python`. A check available in both modes counts once under policy availability.
+- `selected = matched + mismatch + incomplete`. The selected count can be smaller than the available count.
+- `with_failed_rows` includes incomplete checks that also had mismatches. Never add this overlapping count to the denominator.
+- `scanner_only` counts available candidates without a policy check. It provides no evidence that a scanner ran.
+
+For independent review, retain the revision, policy version, case IDs, environment, raw evidence reference, reviewer, failed attempts and rerun results outside the report. Compare allowed and denied cases for each subject and resource. Record the justification and owner for exclusions. Inspect the scanner output and remaining review tasks even if all policy comparisons match.
 
 ## What the result means
 
 - Freeze expected grants, limits and rendering contracts independently of the observations. Supply one list of distinct dictionaries for each named check. The catalog gives the exact fields and types. Use integer counts, seconds and synthetic identifiers. Never pass passwords, tokens, production records or private personal data. The application name appears in reports.
-- Select the policy checks in advance with `required`. Unselected checks receive no credit. A typo or an empty selection raises an exception. Missing required data, an empty list, an unexpected field, a type mismatch, an exact duplicate or an unsupported case leads to an incomplete result. A missing list has zero evaluated rows. A boolean does not substitute for an integer. Input completeness and provenance remain the caller's responsibility.
+- Use `required` to require specific checks even if observations are missing. The selection also includes every supplied check. Unselected checks receive no credit. A typo or an empty selection raises an exception. Missing required data, an empty list, an unexpected field, a type mismatch, an exact duplicate or an unsupported case leads to an incomplete result. A missing list has zero evaluated rows. A boolean does not substitute for an integer. Input completeness and provenance remain the caller's responsibility.
 - `result.control_results` contains one outcome per selected check. Its `state` is `matched`, `mismatch` or `incomplete`. Failed and invalid row numbers start at one. Invalid rows never enter the evaluated denominator. Incomplete takes precedence while preserving any mismatches. One or more mismatches create a single potential CONTROL finding per check. Always check both `incomplete` and `findings`.
 - JSON exposes `control_results` and SARIF exposes `runs[0].properties.controlResults`. Both preserve the row indices. HTML and PDF summarize counts and states. Reports omit observation values. A partial mapping to a requirement does not verify the entire requirement. A matched policy can still be insufficient.
 - `scan_app` and `scan_remote_url` do not run these checks. Their candidate catalogue remains separate. The 2025 CWE rows distinguish scanner state and `control_state`. A scanner-unsupported entry can have control evidence. Legacy reports retain family-based 2021 classification via `owasp_edition="2021"`. The review plan itself always uses 2025.
@@ -49,32 +83,64 @@ Counts are distinct identifiers within each column. The union removes overlap be
 
 | 2025 | Listed | Scanner | Policy | Both | Union | Manual | Outside Python |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| A01 | 40 | 23 | 7 | 0 | 30 | 10 | 0 |
-| A05 | 37 | 3 | 11 | 2 | 12 | 22 | 3 |
-| A06 | 39 | 2 | 7 | 1 | 8 | 30 | 1 |
-| A07 | 36 | 3 | 9 | 1 | 11 | 25 | 0 |
-| Total | 152 | 31 | 34 | 4 | 61 | 87 | 4 |
+| A01 | 40 | 23 | 17 | 0 | 40 | 0 | 0 |
+| A05 | 37 | 3 | 33 | 2 | 34 | 0 | 3 |
+| A07 | 36 | 3 | 34 | 1 | 36 | 0 | 0 |
+| A06 | 39 | 2 | 34 | 1 | 35 | 3 | 1 |
+| A02 | 16 | 12 | 2 | 0 | 14 | 1 | 1 |
+| A03 | 6 | 2 | 3 | 0 | 5 | 1 | 0 |
+| A04 | 32 | 3 | 16 | 0 | 19 | 13 | 0 |
+| A08 | 14 | 1 | 10 | 0 | 11 | 2 | 1 |
+| A09 | 5 | 2 | 3 | 0 | 5 | 0 | 0 |
+| A10 | 24 | 3 | 15 | 0 | 18 | 3 | 3 |
+| Total | 249 | 54 | 167 | 4 | 217 | 23 | 9 |
 
-Use `review_plan()` for every identifier and the remaining review task, including partial entries. No row is fully verified. The four technology-specific exclusions are Struts 103 and 104, Hibernate 564 and Java EE 382. A mixed system still needs those reviews where applicable. Manual tasks have not been executed on an application. For each applicable task, record revision, expected behavior, permitted and denied synthetic cases, observed decision, evidence reference, reviewer and unresolved limitations. Document a reason for any exclusion.
+The union counts partial support. A category with no manual-only entries still needs review of the limits of every check. `review_plan()` includes the review step for each identifier. No application has been certified. `control_catalog()` provides the field names, types and guidance. [Development cases](../tests/control_cases.py) and [original regression cases](../tests/test_controls.py) demonstrate values and expected changes.
+
+### Work with no Python policy or scanner check
+
+| Category | CWEs | Disposition |
+|---|---|---|
+| A05 | 103, 104, 564 | Review Struts and Hibernate in their native environment. |
+| A06 | 316, 656, 657 | Review memory retention and the design assumptions with the system owner. Trace each invariant to a test. |
+| A06 | 382 | Verify lifecycle behavior in a Java EE container. |
+| A02 | 16, 1174 | Review members of the configuration grouping separately. Exercise ASP.NET validation in its own framework. |
+| A03 | 1035 | Reconcile the historical grouping against current component advisories, with no additional credit. |
+| A04 | 320, 323, 326, 329, 331, 332, 335, 336, 337, 340, 342, 760, 1241 | Require provider documentation, lifecycle controls and independently reviewed configuration. Check the individual review task for each identifier. No secret or generator material is needed. |
+| A08 | 506, 509, 926 | Refer component provenance to the responsible reviewer. Check Android export permissions in the platform build. |
+| A10 | 391, 396, 703 | Track deprecated or broad identifiers against specific handling tests. Review intentionally broad handlers with their recovery paths. |
+| A10 | 397, 476, 484 | Review checked exception declarations, native pointers and switch fallthrough in applicable components. |
 
 ### Interpreting contracts
 
-- **A01** compares exact role actions, permitted objects, disclosed fields, delegated rights, alternate entry points and affected tenants. Supply all observed routes, including denials. The permission copy check uses POSIX bits from 0 to 0o777. It cannot establish ownership, ACLs or link safety.
-- **A05** checks individual HTML text and quoted attribute components, UTF-8 percent encoding, numeric and index ranges, argument vectors, a simple qmark database contract and single-line headers. Supply meaningful special characters for rendering tests. Use qmark statements without literal question marks. Equivalent alternative encodings may differ. No browser execution or complete SQL parsing is implied.
+- **A01** requires a disjoint and complete allow/deny partition for an access matrix. Use the descriptor identity of an opened file for POSIX and the file ID plus volume for a Windows hard link. Reader lists must come from the fixture. These comparisons cannot establish race freedom or full ACL behavior. The original checks compare exact role actions, permitted objects, disclosed fields, delegated rights, alternate entry points and affected tenants. Supply all observed routes, including denials. The permission copy check uses POSIX bits from 0 to 0o777. It cannot establish ownership, ACLs or link safety.
+- **A05** assumes a fixed media type without parameters, ASCII LDAP filter values, a single unquoted XPath variable and simple field and element schemas. The library does not execute supplied expressions. The original profile checks individual HTML text and quoted attribute components, UTF-8 percent encoding, numeric and index ranges, argument vectors, a simple qmark database contract and single-line headers. Supply meaningful special characters for rendering tests. Use qmark statements without literal question marks. Equivalent alternative encodings may differ. No browser execution or complete SQL parsing is implied.
 - **Companion components** can supply a PHP include inventory or Java reflection flags. Use canonical file names obtained independently of the approval list. The PHP check compares file membership only. Java checks are for a designated critical public instance field or a public static field. A final reference can still reference mutable data. Two JVM controls have no asserted ASVS link. The Python library has no Java or PHP dependency.
-- **A06** compares allowlists, capacity, exact committed step order, independently measured upload types, cache directives, decoded query names and completion quotas. Use one documented time window and subject per sample. An aggregate capacity check cannot establish the cause of overbooking. Quoted Cache-Control extensions require review.
-- **A07** uses session generation numbers, absolute age in seconds, single-use counts, password length metadata, current proof, distinct factor classes, recovery requirements, throttling and default accounts. No credential values are accepted as required inputs. The MFA profile requires two distinct classes from knowledge, possession and inherence. Use this profile where that policy applies. Session expiry is exclusive. A documented password minimum below eight is outside this profile.
+- **A06** uses ordered snapshots and integer minor currency units where relevant. Capture final state after the transaction. The frame policy covers a single enforced ASCII CSP with a single frame-ancestors value of self or none. It also compares allowlists, capacity, exact committed step order, independently measured upload types, cache directives, decoded query names and completion quotas. Use one documented time window and subject per sample. An aggregate capacity check cannot establish the cause of overbooking. Quoted Cache-Control extensions require review.
+- **A07** uses exact ASCII DNS names without wildcards, inclusive certificate validity bounds and a strict current-good revocation policy. Observed timestamps must share one clock. These comparisons never validate a certificate chain directly. The other checks use session generation numbers, absolute age in seconds, single-use counts, password length metadata, current proof, distinct factor classes, recovery requirements, throttling and default accounts. No credential values are accepted as required inputs. The MFA profile requires two distinct classes from knowledge, possession and inherence. Use this profile where that policy applies. Session expiry is exclusive. A documented password minimum below eight is outside this profile.
+- **A02** compares a configurable limit across two or more profiles. The XML check expects acceptance of a plain record and rejection of its inert DTD counterpart under an explicit no-DTD policy.
+- **A03** uses calendar dates in YYYY-MM-DD format with an inclusive maintenance end date. The release inventory, support dates and update history are caller evidence.
+- **A04** compares metadata to independently approved provider, transport and lifecycle requirements. Output length cannot establish entropy. Provider labels alone cannot demonstrate cryptographic strength. Never supply key material or password records.
+- **A08** compares a SHA-256 receipt to an independently trusted manifest and requires verification before activation. Supply strictly ordered event indices if both events share a coarse timestamp. Matching bytes do not authenticate the manifest.
+- **A09** assumes one physical JSON record per line, without its terminator, and exact recovery of a multiline fixture message. Delivery reconciliation uses a closed window of unique expected event IDs.
+- **A10** uses observed failures, status codes, resource inventories and persistent state snapshots. Include evidence that an interrupted operation actually changed intermediate state. The 2021 edition has no corresponding exceptional-conditions category, so this family stays unmapped.
 - Some contracts enforce one direction only. For example, an upload rejected for a separate reason is allowed. A single compliant denial cannot demonstrate availability. Pair positive and negative cases and test boundary values independently.
 
 ## Mapping notes and sources
 
 Scanner rule IDs remain unchanged. Report subtypes now distinguish SQL construction, execution and cross-file SQL. Dependency reporting uses the emitted names for unpinned versions and known advisories. Remote query reflection carries its own subtype and mode. HTTP errors and the server and CORS header observations have explicit labels. Stored, blind, mutation, self and combined stored/DOM XSS and JavaScript source flow are explicit gaps. CWE-1336 keeps its own identity and a family-based category. It adds no identifier to the published list. When comparing older exports, a changed subtype can appear as a removal and an addition.
 
-- [OWASP Top 10:2025](https://top10.owasp.org/2025/) category lists [A01](https://top10.owasp.org/2025/A01_2025-Broken_Access_Control/), [A05](https://top10.owasp.org/2025/A05_2025-Injection/), [A06](https://top10.owasp.org/2025/A06_2025-Insecure_Design/) and [A07](https://top10.owasp.org/2025/A07_2025-Authentication_Failures/). Selection uses list length, not risk priority.
-- [OWASP ASVS 5.0.0 English requirements](https://github.com/OWASP/ASVS/tree/c0930bfdda1bfca01b3a4b248667e6a95a8a25ae/5.0/en). The 32 links to 27 distinct requirements are WebVenom's review aids. No ASVS level or certification is claimed.
+- [OWASP Top 10:2025](https://top10.owasp.org/2025/) category lists, including [A01](https://top10.owasp.org/2025/A01_2025-Broken_Access_Control/), [A05](https://top10.owasp.org/2025/A05_2025-Injection/), [A06](https://top10.owasp.org/2025/A06_2025-Insecure_Design/) and [A07](https://top10.owasp.org/2025/A07_2025-Authentication_Failures/). The [repository catalogue](../security_scanner/models/owasp2025_cwes.py) fixes all ten lists.
+- [OWASP ASVS 5.0.0 English requirements](https://github.com/OWASP/ASVS/tree/c0930bfdda1bfca01b3a4b248667e6a95a8a25ae/5.0/en). The 129 links to 79 distinct requirements are WebVenom's review aids. No ASVS level or certification is claimed.
 - MITRE definitions distinguish [certificate expiry](https://cwe.mitre.org/data/definitions/298.html) and [revocation](https://cwe.mitre.org/data/definitions/299.html). The review tasks use the definitions for these identifiers.
 
-## Local qualification
+Review [individual MITRE CWE definitions](https://cwe.mitre.org/data/definitions/), including the [historical grouping](https://cwe.mitre.org/data/definitions/1035.html) and [deprecated 391](https://cwe.mitre.org/data/definitions/391.html). A listed ID is preserved even when a separate detection score would double count it.
+
+## Current verification
+
+Run `python -m pytest -q tests/test_controls.py tests/test_control_runtimes.py tests/test_policy_observations.py`. The fixtures include Flask, Django and FastAPI clients, POSIX links, SQLite transactions, inert CSV, HTML, XML and JSON, and a temporary artifact. Install the wheel into a clean environment and run `python -I scripts/verify_installed_controls.py` for all ten category selections and a local file identity check. The Windows path checks a hard link and the fixture process only. See the [qualification history](OWASP_EXPANSION_PROGRESS.md) for measurements.
+
+## Historical four-category qualification
 
 Base `ca32d7bf1439e3a8f1145a1455dc487b912e7238` passed [all ten CI jobs](https://github.com/PranavObliterates/WebVenom/actions/runs/52772488998). Check the successor's own Actions run before transferring any qualification.
 

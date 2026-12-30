@@ -2,7 +2,7 @@
 import json
 from datetime import datetime
 from ..models.scan_result import ScanResult
-from ..verification.evidence import control_evidence
+from ..verification.evidence import control_evidence, control_summary
 from .privacy import redacted_result
 from ..models.owasp import category_summary, category_for, finding_subtype, coverage_matrix, cwe_coverage, classification_basis
 from ..models.finding import Severity
@@ -62,6 +62,7 @@ def generate_json_report(result: ScanResult) -> str:
         "scan_modes": result.scan_modes,
         "coverage": matrix,
         "control_results": control_evidence(result),
+        "control_summary": control_summary(result),
         "category_summary": category_summary(result, matrix=matrix),
         "cwe_coverage": cwe_coverage(result),
         "dependency_inventory": result.dependency_inventory,

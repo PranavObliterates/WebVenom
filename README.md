@@ -50,7 +50,9 @@ These counts describe check definitions. They cannot confirm execution of an ind
 
 ### Test application policies in Python
 
-Use `from webvenom import review_plan, control_catalog, verify_controls` for offline tests of A01, A05, A06 and A07. The [Python control guide](docs/PYTHON_CONTROLS.md) shows how to compare application test observations with declared policy, account for incomplete evidence and export the results. Scanner modes alone never count as policy verification.
+Use `review_plan("A01")` to list the work for one 2025 category. `verify_category` requires every Python policy check for the chosen category and reports missing evidence as incomplete. `verify_controls` accepts a selected subset. Both run offline on test observations supplied by the caller. See the [Python control guide](docs/PYTHON_CONTROLS.md) for examples and limitations.
+
+Across all ten categories, the library lists 249 CWEs. Scanner candidates address 54, Python policy checks address 167 and four overlap. The remaining 32 require manual or platform-specific review. These are capability counts. They do not establish detection accuracy, evidence of execution or application compliance.
 
 ### Legacy 2021 edition
 

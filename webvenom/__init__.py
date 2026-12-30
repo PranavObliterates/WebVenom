@@ -9,7 +9,7 @@ Usage:
     print_report(result)
 """
 from security_scanner.core.scanner import scan_app
-from security_scanner.verification import control_catalog, verify_controls
+from security_scanner.verification import control_catalog, verify_category, verify_controls
 from security_scanner.verification.review import review_plan
 from security_scanner.models.finding import Finding, Severity, VulnerabilityType
 from security_scanner.models.owasp import category_summary
@@ -28,6 +28,7 @@ __all__ = [
     "control_catalog",
     "review_plan",
     "verify_controls",
+    "verify_category",
     "Finding",
     "Severity",
     "VulnerabilityType",

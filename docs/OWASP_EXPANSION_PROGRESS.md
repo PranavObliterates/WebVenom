@@ -142,3 +142,37 @@ Application b451ec3995cd37aa49a5b3c9269f8da30d3f198d; CI https://github.com/Pran
 ### Reliability workstream — shared CLI exit policy
 
 The source review identified inconsistent default thresholds and local scan exceptions returning the same status as policy findings. This successor intentionally adopts the stricter existing remote HIGH default for both commands, with explicit CRITICAL migration documented. Both commands accept --fail-on; invalid configuration, incomplete scans and reporting/scan failures yield 2. Display-only severity filtering cannot suppress local failure status. No changes to detector logic, rule identities or report schemas. Synthetic regression controls added; successor CI pending. No new CWE coverage credited. Next OWASP work remains A03 (2/6 candidates; four identifiers require assessment). Reliability next: measure branch/line coverage on exact revision before setting a non-inflated enforcement floor; independently freeze held-out benchmark protocol and preserve existing development results.
+
+### 2026-12-31 — Python policy verification across all categories
+
+Base `7e1e90183f64940e76eef9157efe303295271309` passed [10 CI jobs](https://github.com/PranavObliterates/WebVenom/actions/runs/52842015789). This is a separate, opt-in test interface. Existing scanner candidates and historical gaps above remain in force. The scanner workstream still needs its own A03 assessment. The automation and frozen benchmarks were left unchanged.
+
+The [control guide](PYTHON_CONTROLS.md) gives the exact categories, all remaining exclusions, input conventions, installed examples and denominator rules. Review tasks now cover 249 IDs instead of 152. Policy checks increased from 34 to 167. The scanner covers 54 candidate IDs, with four in common. Across the entire catalogue the union grew from 84 to 217 partial entries. There are 23 manual and nine platform-specific entries without a check. Never treat the union as a detection score or a completed application assessment.
+
+Implementation order and local checkpoints follow. Focused selections vary and overlap. Do not sum their pass counts.
+
+| Step | Added policy checks | Local focused passes | Main evidence |
+|---|---:|---:|---|
+| A01 | 10 | 218 | Permission partitions, file identities, ownership and row access |
+| A05 | 22 | 143 | Inert serialization and binding records |
+| A07 | 25 | 180 | Identity, session and validation decisions |
+| A06 | 27 | 237 | Workflow, transaction and isolation records |
+| A02 | 2 | 278 | Configuration variation and XML policy |
+| A03 | 3 | 247 | Support dates, feature availability and upgrade history |
+| A04 | 16 | 276 | Provider and lifecycle metadata |
+| A08 | 10 | 294 | Artifact receipts and change boundaries |
+| A09 | 3 | 301 | Event delivery and structured log contents |
+| A10 | 15 | 338 | Failure handling, cleanup and rollback |
+
+All checks have matching, mismatching, missing, duplicate and unexpected-field cases. Dedicated ambiguous-input tests cover contracts that require additional context. The category runner requires all in-category controls, rejects out-of-category observations, and preserves incomplete controls with mismatches. Scanner states are independent. Both reporting editions were checked across four formats. The 129 ASVS references point to 79 distinct IDs verified against the pinned ASVS 5.0.0 English source. The links are advisory.
+
+An isolated new Django client test initially failed because settings were unconfigured (one failed, ten passed). The test now supplies local settings when needed and scopes URL configuration to the fixture. The first integrated coverage pass exposed untested error handling in file, CSP and log records. Additional cases include invalid JSON and ambiguous directives.
+
+Final local CPython 3.12.16 results on the candidate implementation
+
+- 366 focused passes across the control, runtime and observation suites. Full suite 841 passed, five optional browser skips and four passing subtests.
+- Non-performance suite 821 passed, five skipped and four passing subtests. Line coverage 5030/5970 → 5628/6567. Branch coverage 2264/3006 → 2531/3272. The verification package exercised 836/836 statements and 356/356 branches. Existing independent line and branch gates passed unchanged.
+- Ruff, compileall, three Node tests, the Flask, Django and FastAPI evaluation scripts, a minimal offline wheel install, dependency checks, four offline report formats and both guide examples passed. The Linux wheel exercise verified the POSIX path. Inspect the Windows job for the native hard-link result.
+- Two additional invocations of the frozen pilot reproduced all nine SAST and seven DAST observations, pins and scores from the prior revision. These observations are development evidence. They do not score the new policy checks.
+
+To resume, identify the commit introducing this entry with `git log -1 -S "Python policy verification across all categories" -- docs/OWASP_EXPANSION_PROGRESS.md` and inspect that SHA's own push CI and validation artifact. Do not transfer the base CI result. Next independent task is a separate frozen set of application decisions, including multi-user access and transaction rollback. Lock expectations and scope before observing results. Keep withheld cases separate from this public test suite.

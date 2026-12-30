@@ -5,7 +5,7 @@ Standard format consumed by GitHub Code Scanning, GitLab SAST, VS Code, and CI/C
 import json
 from typing import Dict, Any
 from ..models.scan_result import ScanResult
-from ..verification.evidence import control_evidence
+from ..verification.evidence import control_evidence, control_summary
 from .privacy import redacted_result
 from ..models.owasp import category_summary, category_for, finding_subtype, coverage_matrix, cwe_coverage, classification_basis
 from ..models.finding import Severity
@@ -114,6 +114,7 @@ def generate_sarif_report(result: ScanResult) -> Dict[str, Any]:
                                "categorySummary": category_summary(result, matrix=matrix),
                                "cweCoverage": cwe_coverage(result),
                                "controlResults": control_evidence(result),
+                               "controlSummary": control_summary(result),
                                "warnings": result.warnings},
             }
         ],
