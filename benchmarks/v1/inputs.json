@@ -1,0 +1,18 @@
+{
+  "01": ["Flask", "py", "from flask import request\ndef card():\n    city = request.args.get('city')\n    return f'<aside>{city}</aside>'"],
+  "02": ["Django", "py", "def card(request):\n    item = request.GET.get('item')\n    item = 'fixed'\n    return f'<em>{item}</em>'"],
+  "03": ["FastAPI", "py", "@app.get('/card')\ndef card(title: str):\n    return f'<header>{title}</header>'"],
+  "04": ["Flask", "py", "from flask import request\nfrom markupsafe import escape\ndef caption():\n    value = request.args.get('label')\n    return f'<small>{escape(value)}</small>'"],
+  "05": ["Django", "py", "def label(request):\n    name = request.GET.get('alias')\n    return '<label>' + name + '</label>'"],
+  "06": ["FastAPI", "py", "@app.get('/badge')\ndef badge(code: str):\n    return '<span>ready</span>'"],
+  "07": ["Flask", "py", "from flask import request\ndef subtitle():\n    text = transform(request.args.get('text'))\n    return f'<i>{text}</i>'"],
+  "08": ["Django", "html", "<article>{{ summary|safe }}</article>"],
+  "09": ["Flask", "html", "{% raw %}{{ sample|safe }}{% endraw %}"],
+  "10": ["Flask", "http", {"X-Content-Type-Options":"nosniff"}],
+  "11": ["FastAPI", "http", {"X-Frame-Options":"DENY"}],
+  "12": ["Flask", "http", {"X-Frame-Options":"SAMEORIGIN"}],
+  "13": ["FastAPI", "http", {"Content-Security-Policy":"default-src 'self'; frame-ancestors 'none'"}],
+  "14": ["Flask", "http", {"Server":"demo/1.0"}],
+  "15": ["FastAPI", "http", {"X-Service":"sample"}],
+  "16": ["Flask", "http", {"Content-Security-Policy":"frame-ancestors https://partner.invalid"}]
+}

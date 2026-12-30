@@ -10,6 +10,10 @@ It outputs ANSI color-coded terminal summaries, JSON, OASIS SARIF v2.1.0 reports
 
 WebVenom supports OWASP Top 10:2025 by default and 2021 via --owasp-edition 2021. Selected detectors are mapped across all ten 2025 categories. The published 2025 CWE catalogue is tracked separately from detection capability. This is standards-aligned classification and bounded security testing, not exhaustive detection or compliance certification. A04 and A09 have initial checks for explicit rate-limit and logging disablement. In-process DAST runs benign baseline requests by default, and `scan-url` restricts crawling to `localhost` and private IP targets with strict request, depth, size, and rate limits.
 
+[Installation](docs/install.md) · [Architecture](docs/architecture.md) · [Evaluation and limitations](docs/evaluation.md) · [Offline dashboard](docs/review.html) · [Changelog](CHANGELOG.md)
+
+Open `docs/review.html` from a local checkout to compare two JSON exports without uploading them.
+
 **Contents:** [OWASP Coverage](#owasp-coverage) · [Installation](#installation) · [Architecture](#architecture) · [Usage](#usage) · [Optional AI Remediation](#optional-ai-remediation) · [Remote DAST](#remote-dast) · [Tests & Evaluation](#tests--evaluation) · [Repository Layout](#repository-layout) · [License](#license)
 
 ---
@@ -66,7 +70,7 @@ pip install -e ".[dev]"
 For JavaScript-rendered link discovery in `scan-url --browser`, install the optional browser extra:
 
 ```bash
-pip install "git+https://github.com/PranavObliterates/WebVenom.git[browser]"
+pip install "webvenom[browser] @ git+https://github.com/PranavObliterates/WebVenom.git"
 playwright install chromium
 ```
 
@@ -226,6 +230,8 @@ Legacy `.pysecurerc` and `[tool.pysecure]` sections remain supported for backwar
 ---
 
 ## Optional AI Remediation
+
+Install the optional SDK from a checkout with `python -m pip install ".[ai]"`.
 
 When generating PDF reports (`--pdf`), WebVenom can optionally use Gemini to summarize vulnerability categories and suggest generic, unverified remediation. Source snippets, endpoints and credential values are not included in AI prompts.
 

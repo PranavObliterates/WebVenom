@@ -1,0 +1,18 @@
+{
+  "rules": {
+    "html": ["WV-XSS-HTML-CONSTRUCTION","CWE-79","A05","potential"],
+    "template": ["WV-XSS-TEMPLATE-001","CWE-79","A05","potential"],
+    "frame": ["WV-HEADER-X-FRAME-OPTIONS","CWE-693","A02","potential"],
+    "banner": ["PYSEC-DAST-004","CWE-200","A01","confirmed"]
+  },
+  "units": {
+    "01":["html",4,"positive"], "02":["html",4,"negative"],
+    "03":["html",3,"positive"], "04":["html",5,"negative"],
+    "05":["html",3,"positive"], "06":["html",3,"negative"],
+    "07":["html",4,"ambiguous"], "08":["template",1,"positive"],
+    "09":["template",1,"negative"], "10":["frame",0,"positive"],
+    "11":["frame",0,"negative"], "12":["frame",0,"negative"],
+    "13":["frame",0,"negative"], "14":["banner",0,"positive"],
+    "15":["banner",0,"negative"], "16":["frame",0,"ambiguous"]
+  }
+}
