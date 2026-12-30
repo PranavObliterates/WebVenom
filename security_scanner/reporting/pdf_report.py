@@ -1,10 +1,10 @@
-"""PDF Report Generator with Gemini AI per-finding analysis.
+"""PDF reports with optional per-finding Gemini advice.
 
 Produces a structured, multi-section security audit PDF:
   - Cover metadata and severity breakdown table
   - Executive summary and attack-surface analysis
   - Detailed findings with grounded remediation guidance
-  - Per-finding corrected code blocks when available
+  - OWASP coverage and a separate manual review checklist
 """
 import datetime
 import xml.sax.saxutils
@@ -12,7 +12,7 @@ from typing import Optional, Any, Dict
 
 from ..models.scan_result import ScanResult
 from .privacy import redacted_result, redact_text
-from ..models.owasp import category_for, finding_subtype, coverage_matrix, cwe_coverage_summary, cwe_coverage, classification_basis
+from ..models.owasp import category_summary, category_for, finding_subtype, coverage_matrix, cwe_coverage_summary, cwe_coverage, classification_basis
 from ..models.finding import Severity
 
 
@@ -448,7 +448,7 @@ def _build_findings(
                 Paragraph(f"<b>Endpoint:</b> {_esc(f.endpoint)}", s.body_sm),
                 Paragraph(f"<b>File:</b> {file_loc}", s.body_sm),
             ]],
-            colWidths=[252, 252],
+            colWidths=[252, 252], splitInRow=1,
         )
         loc_row.setStyle(loc_style)
         evidence = Paragraph(f"<b>Rule:</b> {_esc(f.rule_id or f.vuln_type.value)} | <b>Subtype:</b> {_esc(finding_subtype(f))} | <b>Status:</b> {_esc(f.status)} | <b>Confidence:</b> {_esc(f.confidence)} | <b>CWE:</b> {_esc(f.cwe or 'unspecified')}", s.body_sm)
@@ -471,7 +471,9 @@ def _build_findings(
             ))
             append_story(Spacer(1, 4))
 
-        if ai_data:
+        if ai_data and ai_data.get("origin") == "fallback":
+            append_story(Paragraph("Optional AI advice unavailable. Using local guidance.", s.body_sm))
+        elif ai_data:
             append_story(Paragraph(
                 "<b>Optional AI advisory (unverified)</b> "
                 "<font color='#4A5568' size='8'>(Gemini 2.5 Flash)</font>",
@@ -505,27 +507,26 @@ def _build_findings(
                 ))
                 append_story(Spacer(1, 4))
 
-        else:
-            if f.fix_recommendation:
-                append_story(Paragraph(
-                    f"<b>Remediation:</b> {_esc(f.fix_recommendation)}", s.body
-                ))
-            if f.fix_before or f.fix_after:
-                fix_rows = []
-                if f.fix_before:
-                    fix_rows.append([
-                        Paragraph("<b>Vulnerable:</b>", s.body_sm),
-                        Paragraph(f"<font face='Courier'>{_esc(f.fix_before).replace(chr(10), '<br/>')}</font>", s.body_sm),
-                    ])
-                if f.fix_after:
-                    fix_rows.append([
-                        Paragraph("<b>Suggested:</b>", s.body_sm),
-                        Paragraph(f"<font face='Courier'>{_esc(f.fix_after).replace(chr(10), '<br/>')}</font>", s.body_sm),
-                    ])
-                ft = Table(fix_rows, colWidths=[70, 434], splitInRow=1)
-                ft.setStyle(fix_table_style)
-                append_story(Spacer(1, 4))
-                append_story(ft)
+        if f.fix_recommendation:
+            append_story(Paragraph(
+                f"<b>Remediation:</b> {_esc(f.fix_recommendation)}", s.body
+            ))
+        if f.fix_before or f.fix_after:
+            fix_rows = []
+            if f.fix_before:
+                fix_rows.append([
+                    Paragraph("<b>Vulnerable:</b>", s.body_sm),
+                    Paragraph(f"<font face='Courier'>{_esc(f.fix_before).replace(chr(10), '<br/>')}</font>", s.body_sm),
+                ])
+            if f.fix_after:
+                fix_rows.append([
+                    Paragraph("<b>Suggested:</b>", s.body_sm),
+                    Paragraph(f"<font face='Courier'>{_esc(f.fix_after).replace(chr(10), '<br/>')}</font>", s.body_sm),
+                ])
+            ft = Table(fix_rows, colWidths=[70, 434], splitInRow=1)
+            ft.setStyle(fix_table_style)
+            append_story(Spacer(1, 4))
+            append_story(ft)
 
         if f.reference:
             append_story(Spacer(1, 2))
@@ -540,15 +541,64 @@ def _build_findings(
     return story
 
 
-# ─────────────────────────────────────────────────────────────────────────────
-# Public API
-# ─────────────────────────────────────────────────────────────────────────────
+def _coverage_overview(result, matrix, s):
+    rl = _get_rl()
+    colors = rl["colors"]
+    paragraph = rl["Paragraph"]
+    data = [["Category", "Findings", "Selected", "Partial", "Skipped", "Unsupported"]]
+    summary = category_summary(result, matrix=matrix)
+    for row in summary:
+        checks = row["checks"]
+        data.append([paragraph(_esc(row["category"]), s.body_sm), row["findings"],
+                     checks["attempted"], checks["attempted-incomplete"], checks["skipped"], checks["unsupported"]])
+    table = rl["Table"](data, colWidths=[220, 56, 56, 46, 52, 74], repeatRows=1,
+                        style=[
+                            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#2B6CB0")),
+                            ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+                            ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+                            ("FONTSIZE", (0, 0), (-1, -1), 8),
+                            ("ALIGN", (1, 0), (-1, -1), "CENTER"),
+                            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+                            ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#EDF2F7")]),
+                        ])
+    guidance = []
+    if result.incomplete:
+        guidance.append("Resolve the scan warnings and repeat the incomplete scan.")
+    urgent = result.critical_count + result.high_count
+    if urgent:
+        guidance.append(f"Priority review: {urgent} high or critical.")
+    skipped = sorted({row["mode"] for row in matrix if row["state"] == "skipped"})
+    if not result.scan_modes:
+        guidance.append("No scan modes recorded. Treat skipped checks as unverified.")
+    elif skipped:
+        guidance.append("Skipped modes include " + ", ".join(skipped) + ".")
+    guidance.append("Review unsupported checks separately. Zero findings cannot establish safety.")
+    story = [
+        paragraph("OWASP category overview", s.h1),
+        paragraph(_esc(" ".join(guidance)), s.body),
+        rl["Spacer"](1, 10),
+        table,
+        rl["Spacer"](1, 8),
+        paragraph("Findings count observations. The last four columns count check definitions. "
+                  "Selected means the mode was requested. Partial means it was selected during "
+                  "an incomplete scan. Neither confirms execution of an individual check.", s.body_sm),
+        paragraph("Manual review checklist", s.h2),
+        paragraph("These suggested reviews are separate from scanner results.", s.body_sm),
+    ]
+    for row in summary:
+        code = row["category"].split(":")[0] if row["category"].startswith("A") else "Unmapped"
+        story.append(rl["Spacer"](1, 4))
+        story.append(paragraph(f"<b>{_esc(code)}</b> &nbsp; {_esc(row['review'])}", s.body))
+    return story
+
 
 def save_pdf_report(
     result: ScanResult,
     filepath: str = "security_report.pdf",
     api_key: Optional[str] = None,
     prompt_for_key: bool = False,
+    *,
+    offline: bool = False,
 ) -> str:
     """Generate and save a professional PDF security audit report.
 
@@ -563,6 +613,7 @@ def save_pdf_report(
         filepath:        Destination PDF path.
         api_key:         Session-only Gemini key (never saved to disk).
         prompt_for_key:  If True, prompt interactively when key is absent.
+        offline:         Skip all key lookup, prompts and AI calls, even with a key.
 
     Returns:
         The output filepath.
@@ -574,13 +625,12 @@ def save_pdf_report(
     )
 
     result = redacted_result(result)
-    key = get_session_api_key(api_key, prompt_if_missing=prompt_for_key)
-    ai_active = bool(key)
+    key = None if offline else get_session_api_key(api_key, prompt_if_missing=prompt_for_key)
 
     # Factual posture and counts are deterministic even when AI advice is enabled.
     ai_summary = _generate_fallback_summary(result)
     per_finding_ai: Dict[int, Dict[str, str]] = {}
-    if ai_active:
+    if key:
         per_finding_ai = generate_per_finding_analysis(
             result.findings, result.app_name, api_key=key, owasp_edition=result.owasp_edition
         )
@@ -598,13 +648,19 @@ def save_pdf_report(
     )
 
     story: list = []
+    ai_active = any(entry.get("origin") == "gemini" for entry in per_finding_ai.values())
     story += _build_cover(result, s, ai_active)
     story += _build_severity_table(result, s)
     story += _build_ai_summary(ai_summary, s, False)
     story.append(rl["PageBreak"]())
+    matrix = coverage_matrix(result)
+    story += _coverage_overview(result, matrix, s)
+    story.append(rl["PageBreak"]())
+    story += _build_findings(result, per_finding_ai, s)
+    story.append(rl["PageBreak"]())
     story.append(rl["Paragraph"]("Coverage and limitations", s.h1))
     story.append(rl["Paragraph"]("Attempted means the associated scanner path was selected, not that every vulnerability was tested or absent. Unsupported and skipped checks require separate verification.", s.body))
-    for row in coverage_matrix(result):
+    for row in matrix:
         story.append(rl["Paragraph"](_esc(f"{row['category']} | {row['subtype']} | {row['state']}"), s.body_sm))
     if result.owasp_edition == "2025":
         story.append(rl["Paragraph"]("Published CWE catalogue", s.h1))
@@ -618,8 +674,6 @@ def save_pdf_report(
                 ids = [row["cwe"] for row in rows if row["category"] == category and row["state"] == state]
                 if ids:
                     story.append(rl["Paragraph"](_esc(f"{state}: {', '.join(ids)}"), s.body_sm))
-    story.append(rl["PageBreak"]())
-    story += _build_findings(result, per_finding_ai, s)
 
     doc.build(story, canvasmaker=rl["NumberedCanvas"])
     return filepath

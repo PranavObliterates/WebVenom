@@ -6,7 +6,7 @@ import json
 from typing import Dict, Any
 from ..models.scan_result import ScanResult
 from .privacy import redacted_result
-from ..models.owasp import category_for, finding_subtype, coverage_matrix, cwe_coverage, classification_basis
+from ..models.owasp import category_summary, category_for, finding_subtype, coverage_matrix, cwe_coverage, classification_basis
 from ..models.finding import Severity
 
 SARIF_SCHEMA = "https://raw.githubusercontent.com/oasis-tcs/sarif-spec/master/Schemata/sarif-schema-2.1.0.json"
@@ -93,6 +93,7 @@ def generate_sarif_report(result: ScanResult) -> Dict[str, Any]:
             },
         })
 
+    matrix = coverage_matrix(result)
     return {
         "$schema": SARIF_SCHEMA,
         "version": "2.1.0",
@@ -108,7 +109,9 @@ def generate_sarif_report(result: ScanResult) -> Dict[str, Any]:
                 },
                 "results": results,
                 "properties": {"owaspEdition": result.owasp_edition, "scanModes": result.scan_modes,
-                               "incomplete": result.incomplete, "coverage": coverage_matrix(result), "cweCoverage": cwe_coverage(result),
+                               "incomplete": result.incomplete, "coverage": matrix,
+                               "categorySummary": category_summary(result, matrix=matrix),
+                               "cweCoverage": cwe_coverage(result),
                                "warnings": result.warnings},
             }
         ],

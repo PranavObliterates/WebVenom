@@ -287,7 +287,9 @@ def _emit_optional_reports(result, args, *, print_sarif_msg: bool, prompt_for_pd
             print(f"   [*] GitHub Code Scanning report saved to: {args.sarif}")
     if args.pdf:
         pdf_kwargs = {"prompt_for_key": prompt_for_pdf_key}
-        if hasattr(args, "api_key"):
+        if getattr(args, "pdf_offline", False):
+            pdf_kwargs = {"offline": True}
+        elif hasattr(args, "api_key"):
             pdf_kwargs["api_key"] = args.api_key
         _resolve("save_pdf_report")(result, args.pdf, **pdf_kwargs)
         if print_sarif_msg:
@@ -377,7 +379,7 @@ def main(argv=None):
     scan_parser.add_argument(
         "--pdf",
         metavar="FILE",
-        help="Save report to PDF file with Gemini AI security insights."
+        help="Save a PDF report with optional Gemini advice."
     )
     scan_parser.add_argument(
         "--github-report",
@@ -389,7 +391,7 @@ def main(argv=None):
     scan_parser.add_argument(
         "--api-key",
         metavar="KEY",
-        help="Session-only Gemini API key for AI executive report (not saved to disk)."
+        help="Gemini key for optional PDF advice. Prefer GEMINI_API_KEY to avoid shell history."
     )
     scan_parser.add_argument(
         "--no-ai-prompt",
@@ -419,6 +421,10 @@ def main(argv=None):
     )
     url_parser.add_argument("url", help="HTTP(S) URL on localhost or a private IP address.")
     for scan_command in (scan_parser, url_parser):
+        scan_command.add_argument(
+            "--pdf-offline", action="store_true",
+            help="Generate the PDF locally without Gemini, ignoring all API keys. Applies only to reporting.",
+        )
         scan_command.add_argument(
             "--fail-on",
             type=lambda s: s.upper(),

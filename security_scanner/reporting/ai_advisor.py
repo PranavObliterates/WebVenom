@@ -1,9 +1,4 @@
-"""Gemini AI Security Advisor — grounded, per-finding security analysis.
-
-Produces detailed, code-specific remediation guidance based on the actual
-vulnerable code snippets captured by the scanner. API keys are session-only
-and never persisted to disk, environment variables, or configuration files.
-"""
+"""Optional Gemini advice based on classification metadata and local fallback text."""
 import ast
 import textwrap
 import os
@@ -228,7 +223,10 @@ Respond only with these four sections. No preamble or closing remarks.
 
         try:
             text = redact_text(_call_gemini(prompt, key, timeout=25))
+            if not text.strip():
+                raise ValueError("Empty advice")
             parsed = _parse_finding_sections(text)
+            parsed["origin"] = "gemini"
             parsed["validation"] = qualify_remediation(parsed.get("fixed_code", ""))
             if parsed["validation"] == "syntax-valid; not security-verified":
                 parsed["validation"] = "withheld: syntax valid, application-specific security not verified"
@@ -323,6 +321,7 @@ def _fallback_finding_analysis(finding: Finding, error: str = "", *, owasp_editi
     if error:
         owasp_parts.append(f"[AI analysis unavailable: {error[:120]}]")
     return {
+        "origin": "fallback",
         "technical_detail": detail,
         "fixed_code": fixed,
         "validation": "withheld: application-specific security not verified",
@@ -441,15 +440,14 @@ def _generate_fallback_summary(result: ScanResult, error_msg: str = "") -> Dict[
         for f in sorted(result.findings, key=lambda x: _SEV_SORT.get(x.severity, 99)):
             if f.endpoint and f.endpoint not in seen_ep:
                 seen_ep.add(f.endpoint)
-                endpoints.append(f.endpoint)
-            if len(endpoints) >= 6:
-                break
-        ep_text = ", ".join(endpoints) if endpoints else "the scanned application"
+                if len(endpoints) < 6:
+                    endpoints.append(f.endpoint)
+
         risk_assessment = (
-            f"Findings affect {len(seen_ep)} distinct target location(s), led by: {ep_text}. "
-            f"Review each entry in the detailed findings section for the exact source file, "
-            f"code snippet, and remediation diff."
+            f"Distinct reported endpoints: {len(seen_ep)}. Highest priority examples: {', '.join(endpoints)}. "
+            if endpoints else "No endpoint names were recorded. "
         )
+        risk_assessment += "Review the available evidence and remediation for each finding."
 
     remediation_plan = _build_remediation_plan(result)
 

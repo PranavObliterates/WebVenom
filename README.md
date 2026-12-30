@@ -8,7 +8,9 @@
 
 It outputs ANSI color-coded terminal summaries, JSON, OASIS SARIF v2.1.0 reports for GitHub Code Scanning, self-contained HTML reports with severity filtering, and PDF audit reports with optional Google Gemini remediation summaries.
 
-WebVenom supports OWASP Top 10:2025 by default and 2021 via --owasp-edition 2021. Selected detectors are mapped across all ten 2025 categories. The published 2025 CWE catalogue is tracked separately from detection capability. This is standards-aligned classification and bounded security testing, not exhaustive detection or compliance certification. A04 and A09 have initial checks for explicit rate-limit and logging disablement. In-process DAST runs benign baseline requests by default, and `scan-url` restricts crawling to `localhost` and private IP targets with strict request, depth, size, and rate limits.
+WebVenom classifies findings using [OWASP Top 10:2025](https://owasp.org/Top10/2025/) by default. Use `--owasp-edition 2021` for legacy reports. Each of the ten categories has some mapped checks. A mapping describes the scope of a check. It cannot establish exhaustive detection or certify compliance.
+
+In-process DAST runs benign baseline requests by default, and `scan-url` restricts crawling to `localhost` and private IP targets with strict request, depth, size, and rate limits.
 
 [Installation](docs/install.md) · [Architecture](docs/architecture.md) · [Evaluation and limitations](docs/evaluation.md) · [Offline dashboard](docs/review.html) · [Changelog](CHANGELOG.md)
 
@@ -19,6 +21,34 @@ Open `docs/review.html` from a local checkout to compare two JSON exports withou
 ---
 
 ## OWASP Coverage
+
+### Default 2025 edition
+
+| OWASP category | Examples from the check manifest |
+|---|---|
+| A01 Broken Access Control | File access, redirects and access policy checks |
+| A02 Security Misconfiguration | Framework debug settings and cookie attributes |
+| A03 Software Supply Chain Failures | Dependency inventory, version pinning and optional advisory matching |
+| A04 Cryptographic Failures | Hash selection and token generation patterns |
+| A05 Injection | Query handling and HTML output |
+| A06 Insecure Design | Explicitly disabled rate limits and response hardening |
+| A07 Authentication Failures | Embedded credentials and session expiration |
+| A08 Software or Data Integrity Failures | Deserialization patterns |
+| A09 Security Logging and Alerting Failures | Disabled logging and sensitive request data in logs |
+| A10 Mishandling of Exceptional Conditions | Error responses and exception handling |
+
+Use `category_summary(result)` to review each category's finding count, check counts and suggested manual review. JSON exposes the same data in `category_summary` and SARIF in `runs[0].properties.categorySummary`. PDF and HTML include the table and checklist. Items without a mapping for the selected edition appear separately.
+
+| Report column | Check state | Meaning |
+|---|---|---|
+| Selected | `attempted` | The scan recorded the corresponding mode. |
+| Partial | `attempted-incomplete` | The mode was selected and the scan was incomplete. |
+| Skipped | `skipped` | The report has no record of the corresponding mode. |
+| Unsupported | `unsupported` | The manifest lists a gap without an automated check. |
+
+These counts describe check definitions. They cannot confirm execution of an individual rule. The separate CWE catalogue tracks weakness identifiers, which can map to multiple checks. Review warnings and scope before interpreting zero findings.
+
+### Legacy 2021 edition
 
 | OWASP Category | Vulnerability Type | Detection Method |
 |---|---|---|
@@ -134,13 +164,15 @@ playwright install chromium
 ### 1. Python API
 
 ```python
-from webvenom import scan_app, save_pdf_report
+from webvenom import category_summary, scan_app, save_pdf_report
 
 # Scan a Flask, Django, or FastAPI application
 result = scan_app(app, dynamic=True)
 
-# Generate a PDF report (prompts in interactive TTY if no key is provided)
-save_pdf_report(result, "security_report.pdf", prompt_for_key=True)
+# Generate the report locally, even when GEMINI_API_KEY is set
+save_pdf_report(result, "security_report.pdf", offline=True)
+for row in category_summary(result):
+    print(row["category"], row["findings"], row["checks"])
 ```
 
 ### 2. Command Line Interface (CLI)
@@ -177,8 +209,8 @@ webvenom scan app.py --static-only --dependencies --osv
 # Include opt-in reflection canary checks and suppress the interactive Gemini key prompt
 webvenom scan app.py --active-dast --no-ai-prompt
 
-# Pass a session-only Gemini API key for PDF generation
-webvenom scan app.py --pdf audit.pdf --api-key YOUR_GEMINI_KEY
+# Keep PDF generation local, independent of scan settings
+webvenom scan app.py --pdf audit.pdf --pdf-offline
 
 # Filter findings, ignore specific rule names, and set the CI exit threshold (default: HIGH)
 webvenom scan app.py --severity MEDIUM --ignore DEBUG_MODE,WEAK_CRYPTO --fail-on HIGH
@@ -231,13 +263,11 @@ Legacy `.pysecurerc` and `[tool.pysecure]` sections remain supported for backwar
 
 ## Optional AI Remediation
 
-Install the optional SDK from a checkout with `python -m pip install ".[ai]"`.
+The PDF summary, priority order, finding counts and checklist are generated locally. No model download or key is required. Use `save_pdf_report(result, "audit.pdf", offline=True)` or `--pdf-offline` on either CLI command to bypass key lookup, prompting and Gemini requests. This option applies only to report generation. It does not change network use by the scan itself.
 
-When generating PDF reports (`--pdf`), WebVenom can optionally use Gemini to summarize vulnerability categories and suggest generic, unverified remediation. Source snippets, endpoints and credential values are not included in AI prompts.
+For optional Gemini advice, install the SDK with `python -m pip install ".[ai]"` or use the built-in REST fallback. With offline mode disabled, the library accepts an explicit `api_key`, then checks `GEMINI_API_KEY`. Passing `prompt_for_key=True` also enables an interactive prompt if needed. The CLI accepts `--api-key` but using an environment variable avoids exposing the key in shell history. The CLI never prompts.
 
-- **Key resolution order**: `--api-key` or `GEMINI_API_KEY`. The CLI does not automatically prompt. Prefer the environment variable to avoid command history exposure.
-- **Session-only memory**: Keys passed via `--api-key` or the prompt remain in process memory only and are never written to disk, config files, or git.
-- **Deterministic fallback**: If no API key is provided or the request fails, WebVenom falls back to its built-in rule summaries so PDF generation still completes.
+The PDF advisor sends classification metadata for up to 20 medium, high or critical findings. It excludes source snippets, filenames, endpoint names and credentials from prompts. Generated advice is labeled unverified and appears alongside local recommendations. A failed or empty response leaves local guidance in place. Review reports for sensitive content before sharing.
 
 ---
 

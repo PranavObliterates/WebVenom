@@ -1,10 +1,7 @@
 """WebVenom — OWASP Top 10 SAST + DAST Security Scanner for Python Web Applications.
 
-Detects all OWASP Top 10 (2021) vulnerability classes:
-  A01 Path Traversal & Open Redirect, A02 Hardcoded Secrets & Weak Crypto,
-  A03 SQLi / XSS / SSTI / Command Injection, A05 Security Misconfiguration,
-  A06 Vulnerable Components, A07 Broken Auth (JWT), A08 Insecure Deserialization,
-  A10 SSRF — plus Gemini AI-powered PDF executive reporting.
+Reports selected checks across OWASP Top 10:2025 with optional 2021 mapping.
+Review skipped and unsupported checks before interpreting a report.
 
 Usage:
     from webvenom import scan_app, print_report
@@ -13,6 +10,7 @@ Usage:
 """
 from security_scanner.core.scanner import scan_app
 from security_scanner.models.finding import Finding, Severity, VulnerabilityType
+from security_scanner.models.owasp import category_summary
 from security_scanner.models.scan_result import ScanResult
 from security_scanner.reporting.console import print_report
 from security_scanner.reporting.json_report import save_json_report, generate_json_report
@@ -29,6 +27,7 @@ __all__ = [
     "Severity",
     "VulnerabilityType",
     "ScanResult",
+    "category_summary",
     "print_report",
     "save_json_report",
     "generate_json_report",

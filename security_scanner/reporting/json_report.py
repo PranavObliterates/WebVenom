@@ -3,7 +3,7 @@ import json
 from datetime import datetime
 from ..models.scan_result import ScanResult
 from .privacy import redacted_result
-from ..models.owasp import category_for, finding_subtype, coverage_matrix, cwe_coverage, classification_basis
+from ..models.owasp import category_summary, category_for, finding_subtype, coverage_matrix, cwe_coverage, classification_basis
 from ..models.finding import Severity
 
 
@@ -50,6 +50,7 @@ def generate_json_report(result: ScanResult) -> str:
             "cwe": finding.cwe,
         })
 
+    matrix = coverage_matrix(result)
     report = {
         "scan_date": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
         "app_name": result.app_name,
@@ -58,7 +59,8 @@ def generate_json_report(result: ScanResult) -> str:
         "incomplete": result.incomplete,
         "owasp_edition": result.owasp_edition,
         "scan_modes": result.scan_modes,
-        "coverage": coverage_matrix(result),
+        "coverage": matrix,
+        "category_summary": category_summary(result, matrix=matrix),
         "cwe_coverage": cwe_coverage(result),
         "dependency_inventory": result.dependency_inventory,
         "routes_tested": result.routes_tested,

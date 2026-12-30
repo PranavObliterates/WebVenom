@@ -4,7 +4,7 @@ from datetime import datetime
 from typing import List, Optional
 from ..models.scan_result import ScanResult
 from .privacy import redacted_result
-from ..models.owasp import category_for, finding_subtype, coverage_matrix, cwe_coverage, cwe_coverage_summary, classification_basis
+from ..models.owasp import category_summary, category_for, finding_subtype, coverage_matrix, cwe_coverage, cwe_coverage_summary, classification_basis
 
 SEVERITY_COLORS = {
     "CRITICAL": "#dc3545",
@@ -133,6 +133,10 @@ _CSS = f"""    <style>
         }}
         .notice ul {{ padding-left: 18px; }}
         .notice li {{ margin: 3px 0; }}
+        .category-summary {{ overflow-x: auto; }}
+        .category-summary table {{ width: 100%; border-collapse: collapse; }}
+        .category-summary th, .category-summary td {{ padding: 6px; text-align: right; border-bottom: 1px solid #d0d7de; }}
+        .category-summary th:first-child {{ text-align: left; }}
         .finding {{
             background: #ffffff;
             border: 1px solid #d0d7de;
@@ -412,10 +416,26 @@ def _build_html_parts(result: ScanResult) -> List[str]:
             + "</ul></section>"
         )
 
+    matrix = coverage_matrix(result)
+    summary = category_summary(result, matrix=matrix)
+    categories = "".join(
+        f"<tr><th scope='row'>{esc(row['category'])}</th><td>{row['findings']}</td>"
+        f"<td>{row['checks']['attempted']}</td><td>{row['checks']['attempted-incomplete']}</td>"
+        f"<td>{row['checks']['skipped']}</td><td>{row['checks']['unsupported']}</td></tr>"
+        for row in summary
+    )
+    review = "".join(f"<li><b>{esc(row['category'])}</b> &mdash; {esc(row['review'])}</li>" for row in summary)
     coverage_html = (
+        '<section class="notice notice-info category-summary"><h2>OWASP category overview</h2>'
+        '<p>Findings count reported observations. The last four columns count check definitions. '
+        'Selected means the mode was requested. Partial means it was selected during an incomplete scan. '
+        'Neither confirms execution of an individual check.</p>'
+        '<table><thead><tr><th>Category</th><th>Findings</th><th>Selected</th><th>Partial</th>'
+        f'<th>Skipped</th><th>Unsupported</th></tr></thead><tbody>{categories}</tbody></table>'
+        f'<details><summary>Manual review checklist</summary><ul>{review}</ul></details></section>'
         '<section class="notice notice-info"><h2>Coverage and limitations</h2>'
         '<p>Attempted means the associated scanner path was selected; it does not establish that every vulnerability was tested or absent.</p><ul>'
-        + "".join(f"<li>{esc(row['category'])}: {esc(row['subtype'])} — {esc(row['state'])}</li>" for row in coverage_matrix(result))
+        + "".join(f"<li>{esc(row['category'])}: {esc(row['subtype'])} — {esc(row['state'])}</li>" for row in matrix)
         + "</ul></section>"
     )
     if result.owasp_edition == "2025":

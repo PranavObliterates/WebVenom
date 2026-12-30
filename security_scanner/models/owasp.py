@@ -203,6 +203,57 @@ def coverage_matrix(result):
     return rows
 
 
+# Suggestions for a human reviewer. These are never counted as scanner checks.
+_ACCESS = "Verify that each role can access only its own permitted records and actions."
+_CONFIG = "Review production settings, trusted origins and cookie policy for each deployment."
+_SUPPLY = "Confirm the source, approved versions and build provenance of deployed packages."
+_CRYPTO = "Review how sensitive data is protected in transit and at rest, including key rotation."
+_INJECTION = "Review query parameter binding, template escaping and command argument handling."
+_DESIGN = "Check business rules, transaction limits and recovery paths against the threat model."
+_AUTH = "Review sign-in, account recovery, session expiry and revocation together."
+_INTEGRITY = "Verify the origin and integrity of updates and data before accepting them."
+_LOGGING = "Confirm that sensitive actions generate useful alerts without logging credentials."
+_REVIEW = {
+    "2025": (_ACCESS, _CONFIG, _SUPPLY, _CRYPTO, _INJECTION, _DESIGN, _AUTH, _INTEGRITY,
+             _LOGGING, "Check that errors preserve access controls and roll back incomplete changes."),
+    "2021": (_ACCESS, _CRYPTO, _INJECTION, _DESIGN, _CONFIG, _SUPPLY, _AUTH, _INTEGRITY,
+             _LOGGING, "Review allowed outbound destinations and network isolation for URL fetches."),
+}
+
+
+def category_summary(result, *, matrix=None):
+    """Group reported findings and check definitions separately by OWASP category.
+
+    Attempted states reflect selected scan modes, never verified rule execution.
+    Preserve unmapped entries without assigning them to an unrelated category.
+    """
+    edition = result.owasp_edition
+    if edition not in EDITIONS:
+        raise ValueError("Unsupported OWASP edition")
+
+    def entry(label, review):
+        return {"category": label, "findings": 0, "review": review,
+                "checks": {"attempted": 0, "attempted-incomplete": 0, "skipped": 0, "unsupported": 0}}
+
+    rows = {}
+    for number, review in enumerate(_REVIEW[edition], 1):
+        label = category_label(edition, number)
+        rows[label] = entry(label, review)
+
+    def group(label):
+        if label not in rows:
+            rows[label] = entry(label, "Review separately from the selected OWASP edition.")
+        return rows[label]
+
+    if matrix is None:
+        matrix = coverage_matrix(result)
+    for check in matrix:
+        group(check["category"])["checks"][check["state"]] += 1
+    for finding in result.findings:
+        group(category_for(finding, edition))["findings"] += 1
+    return list(rows.values())
+
+
 def classification_basis(finding, edition):
     if edition == "2025" and finding.cwe in CWE_CATEGORY:
         return "published-cwe"
