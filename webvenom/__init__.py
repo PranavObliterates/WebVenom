@@ -9,6 +9,8 @@ Usage:
     print_report(result)
 """
 from security_scanner.core.scanner import scan_app
+from security_scanner.verification import control_catalog, verify_controls
+from security_scanner.verification.review import review_plan
 from security_scanner.models.finding import Finding, Severity, VulnerabilityType
 from security_scanner.models.owasp import category_summary
 from security_scanner.models.scan_result import ScanResult
@@ -23,6 +25,9 @@ from security_scanner.dynamic.remote import scan_remote_url
 __version__ = "0.3.0"
 __all__ = [
     "scan_app",
+    "control_catalog",
+    "review_plan",
+    "verify_controls",
     "Finding",
     "Severity",
     "VulnerabilityType",

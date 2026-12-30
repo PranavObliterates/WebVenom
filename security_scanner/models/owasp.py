@@ -24,14 +24,16 @@ _CATEGORY_2025 = {
     "DEBUG_MODE": 2, "INSECURE_COOKIE": 2, "MISSING_SECURITY_HEADER": 2, "CORS_MISCONFIGURATION": 2,
     "DEPENDENCY_VULNERABILITY": 3, "UNPINNED_DEPENDENCY": 3, "SUPPLY_CHAIN_FAILURE": 3,
     "WEAK_CRYPTO": 4, "HARDCODED_SECRET": 7, "SENSITIVE_DATA_EXPOSURE": 1,
-    "SQL_INJECTION": 5, "COMMAND_INJECTION": 5, "XSS": 5, "SSTI": 5, "XML_INJECTION": 2,
+    "INPUT_VALIDATION": 5, "SQL_INJECTION": 5, "COMMAND_INJECTION": 5, "XSS": 5, "SSTI": 5, "XML_INJECTION": 2,
     "INSECURE_DESIGN": 6, "JWT_VULNERABILITY": 7, "AUTHENTICATION_FAILURE": 7,
     "INSECURE_DESERIALIZATION": 8, "DATA_INTEGRITY_FAILURE": 8,
     "SECURITY_LOGGING_FAILURE": 9, "EXCEPTIONAL_CONDITION": 10,
 }
 _SUBTYPES = {
     "WV-SQL-CONSTRUCTION": "sql-construction", "WV-SQL-EXECUTION": "sql-execution",
-    "WV-FLOW-SQL-001": "cross-file-sql-execution", "PYSEC-DAST-001": "reflected-canary",
+    "WV-FLOW-SQL-001": "cross-file-sql",
+    "PYSEC-DAST-002": "http-error-observation", "PYSEC-DAST-004": "server-header-disclosure",
+    "PYSEC-DAST-005": "wildcard-cors", "PYSEC-DAST-001": "reflected-canary",
     "PYSEC-DAST-003": "dom-html-sink-canary", "PYSEC-AUTHZ-001": "anonymous-content-access",
     "WV-XSS-HTML-CONSTRUCTION": "server-html-construction", "WV-A04-001": "rate-limit-disabled",
     "WV-A09-001": "logging-disabled", "WV-EXC-001": "fail-open-authorization",
@@ -74,8 +76,8 @@ _CAPABILITIES = (
     ("INSECURE_COOKIE", "cookie-secure", "dast"),
     ("INSECURE_COOKIE", "cookie-samesite", "dast"),
     ("MISSING_SECURITY_HEADER", "response-header-hardening", "dast"),
-    ("DEPENDENCY_VULNERABILITY", "manifest-pinning", "dependencies"),
-    ("DEPENDENCY_VULNERABILITY", "known-advisory-lookup", "osv"),
+    ("UNPINNED_DEPENDENCY", "unpinned-dependency", "dependencies"),
+    ("DEPENDENCY_VULNERABILITY", "known-version-advisory", "osv"),
     ("DEPENDENCY_VULNERABILITY", "installed-metadata-graph", "inventory"),
     ("SUPPLY_CHAIN_FAILURE", "insecure-package-index", "dependencies"),
     ("DEPENDENCY_VULNERABILITY", "build-and-artifact-integrity", None),
@@ -84,14 +86,19 @@ _CAPABILITIES = (
     ("WEAK_CRYPTO", "explicit-ecb-mode", "sast"),
     ("XML_INJECTION", "explicit-xml-entity-resolution", "sast"),
     ("WEAK_CRYPTO", "key-lifecycle-and-nonce-reuse", None),
-    ("SQL_INJECTION", "sql-construction-and-execution", "sast"),
+    ("SQL_INJECTION", "sql-construction", "sast"),
+    ("SQL_INJECTION", "sql-execution", "sast"),
     ("SQL_INJECTION", "cross-file-sql", "project-flow"),
     ("SQL_INJECTION", "blind-and-second-order-sql", None),
     ("XSS", "server-html-construction", "sast"),
     ("XSS", "reflected-canary", "active"),
-    ("XSS", "discovered-query-parameter-reflection", "active"),
+    ("XSS", "discovered-query-parameter-reflection", "remote-query"),
     ("XSS", "dom-html-sink-canary", "browser"),
-    ("XSS", "stored-and-blind-xss", None),
+    ("XSS", "stored-xss", None),
+    ("XSS", "blind-xss", None),
+    ("XSS", "mutation-xss", None),
+    ("XSS", "self-xss", None),
+    ("XSS", "stored-dom-xss", None),
     ("XSS", "explicit-template-escape-bypass", "templates"),
     ("XSS", "javascript-source-data-flow", None),
     ("COMMAND_INJECTION", "command-execution-patterns", "sast"),
@@ -151,12 +158,14 @@ _CAPABILITY_CWE = {
     "anonymous-content-access": "CWE-862", "python-http-url-taint": "CWE-918",
     "framework-debug-and-config": "CWE-489", "cookie-httponly": "CWE-1004",
     "cookie-secure": "CWE-614", "cookie-samesite": "CWE-1275",
-    "response-header-hardening": "CWE-693", "known-advisory-lookup": "CWE-1395",
+    "response-header-hardening": "CWE-693", "known-version-advisory": "CWE-1395",
     "insecure-package-index": "CWE-1357", "weak-hash-patterns": "CWE-327",
     "predictable-security-token": "CWE-338", "explicit-ecb-mode": "CWE-327",
-    "explicit-xml-entity-resolution": "CWE-611", "sql-construction-and-execution": "CWE-89",
+    "explicit-xml-entity-resolution": "CWE-611", "sql-construction": "CWE-89", "sql-execution": "CWE-89",
     "cross-file-sql": "CWE-89", "server-html-construction": "CWE-79",
     "reflected-canary": "CWE-79", "discovered-query-parameter-reflection": "CWE-79",
+    "stored-xss": "CWE-79", "blind-xss": "CWE-79", "mutation-xss": "CWE-79",
+    "self-xss": "CWE-79", "stored-dom-xss": "CWE-79", "javascript-source-data-flow": "CWE-79",
     "dom-html-sink-canary": "CWE-79", "explicit-template-escape-bypass": "CWE-79",
     "command-execution-patterns": "CWE-78", "python-template-construction": "CWE-1336",
     "rate-limit-disabled": "CWE-799", "jwt-verification-patterns": "CWE-347",
@@ -183,8 +192,23 @@ def category_for(finding, edition=DEFAULT_EDITION):
     return category_label(edition, number) if number else "Unmapped"
 
 
+# Older Python analyzers emit a family and CWE without a rule-specific subtype.
+# Only use a fallback when the capability is unambiguous.
+def _unique_subtypes():
+    labels = {}
+    for family, subtype, mode in _CAPABILITIES:
+        if mode and subtype in _CAPABILITY_CWE:
+            labels.setdefault((family, _CAPABILITY_CWE[subtype]), set()).add(subtype)
+    return {k: next(iter(v)) for k, v in labels.items() if len(v) == 1}
+
+
+_BY_FAMILY_CWE = _unique_subtypes()
+
+
 def finding_subtype(finding):
-    return finding.subtype or _SUBTYPES.get(finding.rule_id, "unspecified")
+    if finding.subtype or finding.rule_id:
+        return finding.subtype or _SUBTYPES.get(finding.rule_id, "unspecified")
+    return _BY_FAMILY_CWE.get((finding.vuln_type.value, finding.cwe), "unspecified")
 
 
 def coverage_matrix(result):
@@ -196,7 +220,8 @@ def coverage_matrix(result):
         prototype = Finding(VulnerabilityType[family], Severity.INFO, "", "", 0, "", "", "", cwe=cwe)
         category = category_for(prototype, result.owasp_edition)
         # Incomplete scans cannot prove execution for each individual rule.
-        state = ("unsupported" if mode is None else "skipped" if mode not in modes
+        selected = mode in modes and not (subtype == "reflected-canary" and "remote-query" in modes)
+        state = ("unsupported" if mode is None else "skipped" if not selected
                  else "attempted-incomplete" if result.incomplete else "attempted")
         rows.append({"category": category, "family": family, "subtype": subtype, "cwe": cwe,
                      "mode": mode or "manual-or-future", "state": state})
@@ -265,6 +290,8 @@ def cwe_coverage(result):
     if result.owasp_edition != "2025":
         return []
     modes = set(result.scan_modes)
+    from ..verification.evidence import control_evidence
+    evidence = {row["cwe"]: row["state"] for row in control_evidence(result)}
     counts = {}
     for finding in result.findings:
         counts[finding.cwe] = counts.get(finding.cwe, 0) + 1
@@ -277,6 +304,7 @@ def cwe_coverage(result):
                      else "attempted-incomplete" if result.incomplete else "attempted")
             rows.append({"cwe": f"CWE-{cwe}", "category": category_label("2025", category),
                          "state": state, "candidate_modes": list(available),
+                         "control_state": evidence.get(f"CWE-{cwe}", "not-run"),
                          "findings": counts.get(f"CWE-{cwe}", 0)})
     return rows
 

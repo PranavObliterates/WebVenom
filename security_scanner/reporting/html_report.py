@@ -3,6 +3,7 @@ import html as _html_stdlib
 from datetime import datetime
 from typing import List, Optional
 from ..models.scan_result import ScanResult
+from ..verification.evidence import evidence_lines
 from .privacy import redacted_result
 from ..models.owasp import category_summary, category_for, finding_subtype, coverage_matrix, cwe_coverage, cwe_coverage_summary, classification_basis
 
@@ -438,10 +439,16 @@ def _build_html_parts(result: ScanResult) -> List[str]:
         + "".join(f"<li>{esc(row['category'])}: {esc(row['subtype'])} — {esc(row['state'])}</li>" for row in matrix)
         + "</ul></section>"
     )
+    if result.control_results:
+        coverage_html += (
+            '<section class="notice notice-info"><h2>Python control tests</h2><ul>'
+            + "".join(f"<li>{esc(line)}</li>" for line in evidence_lines(result))
+            + "</ul></section>"
+        )
     if result.owasp_edition == "2025":
         coverage_html += (
             '<section class="notice notice-info"><h2>Published CWE catalogue</h2>'
-            '<p>Candidate detectors cover only specific patterns; unsupported does not mean not vulnerable.</p><ul>'
+            '<p>Scanner counts exclude Python control tests. Unsupported means no scanner candidate. Manual review is still needed.</p><ul>'
             + "".join(f"<li>{esc(row['category'])}: {row['candidate_detector']} candidate-covered / {row['listed']} listed; {row['unsupported']} unsupported</li>" for row in cwe_coverage_summary(result))
             + '</ul><details><summary>Individual CWE coverage states</summary><ul>'
             + "".join(f"<li>{esc(row['cwe'])} — {esc(row['category'])}: {esc(row['state'])}; {row['findings']} finding(s)</li>" for row in cwe_coverage(result))

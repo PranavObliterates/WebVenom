@@ -111,6 +111,8 @@ def test_remote_active_probe_uses_non_executable_canary(local_http_server):
     )
     reflected = [finding for finding in result.findings if finding.rule_id == "PYSEC-DAST-001"]
     assert len(reflected) == 1
+    assert reflected[0].subtype == "discovered-query-parameter-reflection"
+    assert "remote-query" in result.scan_modes
     assert "potential" in reflected[0].explanation
 
 

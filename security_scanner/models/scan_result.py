@@ -5,6 +5,21 @@ from .finding import Finding, Severity
 from .owasp import DEFAULT_EDITION
 
 
+@dataclass(frozen=True)
+class ControlOutcome:
+    """Only fixed check names, counts and one-based row numbers leave verification."""
+    name: str
+    evaluated: int
+    failed: tuple[int, ...]
+    invalid: tuple[int, ...]
+
+    @property
+    def state(self) -> str:
+        if self.invalid or not self.evaluated:
+            return "incomplete"
+        return "mismatch" if self.failed else "matched"
+
+
 @dataclass
 class ScanResult:
     app_name: str
@@ -21,6 +36,7 @@ class ScanResult:
     dependency_inventory: dict = field(default_factory=dict)
     owasp_edition: str = DEFAULT_EDITION
     scan_modes: List[str] = field(default_factory=list)
+    control_results: tuple[ControlOutcome, ...] = ()
 
     @property
     def critical_count(self) -> int:

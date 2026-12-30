@@ -11,6 +11,7 @@ import xml.sax.saxutils
 from typing import Optional, Any, Dict
 
 from ..models.scan_result import ScanResult
+from ..verification.evidence import evidence_lines
 from .privacy import redacted_result, redact_text
 from ..models.owasp import category_summary, category_for, finding_subtype, coverage_matrix, cwe_coverage_summary, cwe_coverage, classification_basis
 from ..models.finding import Severity
@@ -655,6 +656,10 @@ def save_pdf_report(
     story.append(rl["PageBreak"]())
     matrix = coverage_matrix(result)
     story += _coverage_overview(result, matrix, s)
+    if result.control_results:
+        story.append(rl["Paragraph"]("Python control tests", s.h1))
+        for line in evidence_lines(result):
+            story.append(rl["Paragraph"](_esc(line), s.body_sm))
     story.append(rl["PageBreak"]())
     story += _build_findings(result, per_finding_ai, s)
     story.append(rl["PageBreak"]())
@@ -664,7 +669,7 @@ def save_pdf_report(
         story.append(rl["Paragraph"](_esc(f"{row['category']} | {row['subtype']} | {row['state']}"), s.body_sm))
     if result.owasp_edition == "2025":
         story.append(rl["Paragraph"]("Published CWE catalogue", s.h1))
-        story.append(rl["Paragraph"]("A candidate detector covers only its implemented pattern, not the entire CWE. Uncovered weaknesses remain explicit.", s.body))
+        story.append(rl["Paragraph"]("Scanner counts exclude Python control tests. Unsupported means no scanner candidate. Each detector covers only its implemented pattern.", s.body))
         for row in cwe_coverage_summary(result):
             story.append(rl["Paragraph"](_esc(f"{row['category']}: {row['candidate_detector']} candidate-covered / {row['listed']} listed; {row['unsupported']} unsupported"), s.body_sm))
         rows = cwe_coverage(result)

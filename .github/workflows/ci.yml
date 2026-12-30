@@ -112,7 +112,10 @@ jobs:
       - run: webvenom --version
       - run: webvenom --help
       - run: python -c "import importlib.util; assert importlib.util.find_spec('google.genai') is None if importlib.util.find_spec('google') else True"
-      - run: python -c "from security_scanner.reporting import pdf_report"
+      - name: Verify the installed Python API outside the checkout
+        run: |
+          python -I -c "from security_scanner.reporting import pdf_report"
+          python -I -c "from webvenom import control_catalog, review_plan, verify_controls; assert control_catalog() and review_plan('A01'); assert verify_controls('example', {}, required=['mfa']).incomplete"
 
   validation:
     runs-on: ubuntu-24.04

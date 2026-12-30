@@ -48,6 +48,10 @@ Use `category_summary(result)` to review each category's finding count, check co
 
 These counts describe check definitions. They cannot confirm execution of an individual rule. The separate CWE catalogue tracks weakness identifiers, which can map to multiple checks. Review warnings and scope before interpreting zero findings.
 
+### Test application policies in Python
+
+Use `from webvenom import review_plan, control_catalog, verify_controls` for offline tests of A01, A05, A06 and A07. The [Python control guide](docs/PYTHON_CONTROLS.md) shows how to compare application test observations with declared policy, account for incomplete evidence and export the results. Scanner modes alone never count as policy verification.
+
 ### Legacy 2021 edition
 
 | OWASP Category | Vulnerability Type | Detection Method |

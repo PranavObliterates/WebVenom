@@ -360,6 +360,7 @@ def _remote_finding(
     snippet: str,
     recommendation: str,
     status: str = "confirmed",
+    subtype: str = "",
 ) -> Finding:
     return Finding(
         vuln_type=vuln_type,
@@ -374,6 +375,7 @@ def _remote_finding(
         status=status,
         rule_id=rule_id,
         cwe=cwe,
+        subtype=subtype,
     )
 
 
@@ -510,7 +512,7 @@ def scan_remote_url(
         requests_made = getattr(authenticated, "webvenom_auth_requests", 0)
         result = ScanResult(app_name=f"remote:{origin[1]}", scan_modes=["dast"])
         if active:
-            result.scan_modes.append("active")
+            result.scan_modes.extend(("active", "remote-query"))
         if browser:
             result.scan_modes.append("browser")
         if auth_config.get("authorization"):
@@ -659,6 +661,7 @@ def scan_remote_url(
                                 f"Reflected query parameter: {key}",
                                 "Contextually encode untrusted data and review the response context.",
                                 status="potential",
+                                subtype="discovered-query-parameter-reflection",
                             ))
 
         if queue and requests_made >= max_requests:

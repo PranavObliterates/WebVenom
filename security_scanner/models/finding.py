@@ -12,6 +12,7 @@ class Severity(Enum):
 
 
 class VulnerabilityType(Enum):
+    INPUT_VALIDATION = "INPUT_VALIDATION"
     SQL_INJECTION = "SQL_INJECTION"
     XSS = "XSS"
     CSRF_MISSING = "CSRF_MISSING"
@@ -48,6 +49,7 @@ class VulnerabilityType(Enum):
             VulnerabilityType.INSECURE_DESIGN: "A04:2021 - Insecure Design",
             VulnerabilityType.SECURITY_LOGGING_FAILURE: "A09:2021 - Security Logging and Monitoring Failures",
             VulnerabilityType.BROKEN_ACCESS_CONTROL: "A01:2021 - Broken Access Control",
+            VulnerabilityType.INPUT_VALIDATION: "A03:2021 - Injection",
             VulnerabilityType.SQL_INJECTION: "A03:2021 - Injection",
             VulnerabilityType.COMMAND_INJECTION: "A03:2021 - Injection",
             VulnerabilityType.XSS: "A03:2021 - Injection",
@@ -85,7 +87,7 @@ class Finding:
     fix_after: str = ""
     reference: str = ""
     confidence: str = "HIGH"  # HIGH, MEDIUM, LOW
-    source: str = "SAST"     # SAST or DAST
+    source: str = "SAST"     # SAST, DAST or CONTROL
     status: str = "potential"  # potential, confirmed, informational
     rule_id: str = ""
     cwe: str = ""
