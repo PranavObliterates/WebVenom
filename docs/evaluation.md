@@ -7,6 +7,8 @@ pip install -e ".[dev]"
 pytest
 ```
 
+Run `python -m scripts.benchmark_v3` for the [54-case static HTML comparison](VALIDATION.md#html-construction-benchmark). CI preserves raw observations from all three cohorts in the existing validation artifact. Each worker scans only the pinned inputs, and the parent scores the results. No framework app or browser executes the v3 source samples.
+
 Run `python -m scripts.benchmark_v2` for [30 synthetic cases and scoped metrics](VALIDATION.md#second-synthetic-benchmark). The earlier `python -m scripts.benchmark` pilot is preserved separately.
 
 Run the framework development checks. Flask and Django return request receipts separately from their static smoke metrics:

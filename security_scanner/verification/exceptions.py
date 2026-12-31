@@ -1,6 +1,6 @@
 """Offline exceptions contracts for local test observations."""
 
-from .spec import Check, PartialMismatch
+from .spec import Check, check_subset, PartialMismatch
 
 
 def debug_markers(restricted: list[str], debug_records: list[str]):
@@ -110,11 +110,7 @@ def generic_server_error(expected: str, response: str, status: int):
 def exception_detection(
     exceptional_ids: list[str], observed_ids: list[str], detected_ids: list[str]
 ):
-    if not exceptional_ids or not set(exceptional_ids + detected_ids) <= set(
-        observed_ids
-    ):
-        raise ValueError
-    return set(exceptional_ids) <= set(detected_ids)
+    return check_subset(exceptional_ids, observed_ids, detected_ids, expect=True)
 
 
 def rollback(before: list[str], interim: list[str], after: list[str]):

@@ -2,7 +2,7 @@
 
 import re
 
-from .spec import Check, distinct_ids
+from .spec import Check, check_subset, distinct_ids
 
 
 # A06. Test the application's own documented limits and state transitions.
@@ -101,9 +101,7 @@ def account_retirement(
 def protected_assets(
     sensitive: list[str], inventoried: list[str], encrypted: list[str]
 ):
-    if not sensitive or not set(sensitive + encrypted) <= set(inventoried):
-        raise ValueError
-    return set(sensitive) <= set(encrypted)
+    return check_subset(sensitive, inventoried, encrypted, expect=True)
 
 
 def persistence_markers(marker: str, records: list[str]):

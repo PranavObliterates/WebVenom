@@ -121,3 +121,42 @@ First-run wall times in seconds and peak process RSS in KiB on Linux were 0.189 
 ### Legacy evaluation correction
 
 The earlier audit above describes the historical scripts. Flask and Django now verify nine and six planned in-process GETs respectively. Empty discovery, incomplete requests, unexpected paths, unexpected responses and exceptions invalidate the check. Passive request completion contributes zero cases to detection scores. The development scripts now return separate `sast` and `passive` entries, plus `config` in Django. Scripts consuming the old combined dictionary must select the appropriate section. The framework smoke scores still use development examples. Use the frozen suites for reproducible, scoped comparisons.
+
+## HTML construction benchmark
+
+The release question was whether a stricter check of **where** the interpolated text appears could remove false positives without dropping raw HTML construction candidates. The two old v2 failures are development evidence. They are excluded from this comparison.
+
+Run `python -m scripts.benchmark_v3` from the checkout. Redirect stdout to a fresh JSON file and keep stderr separately. A nonzero exit or `valid: false` invalidates the scores. CI keeps v1, v2 and v3 as separate files in the existing validation artifact. The ordinary suite compares current v3 outcomes with the published first run, one case at a time.
+
+### Provenance and labels
+
+The [54 inputs](../benchmarks/v3/inputs.json) and [expectations](../benchmarks/v3/oracle.json) were frozen separately before the classifier change. No scanner predictions were used for labeling. Each framework contributes 18 synthetic Python files. Generation varied the element, interpolation syntax, direct versus assigned values and case order. The fixed files are the reproducible inputs. All 54 have different parsed syntax trees. They share patterns and should not be treated as independent samples of application code.
+
+One unit is one file and one predeclared potential SAST rule, `WV-XSS-HTML-CONSTRUCTION` (CWE-79, A05:2025). Duplicate hits earn no additional credit. For plain strings, a label is positive if harmless changes in the inserted value can change the sequence of elements or attribute names. The labeling procedure compared these sequences using Python's `HTMLParser` on literal fragments with spaces, quotes, an inert italic element, and ampersands. The [independent label check](../tests/test_benchmark_v3.py) reconstructs these observations with a limited expression interpreter and different strings. It never executes fixture source. A transform whose behavior is unavailable stays ambiguous.
+
+Only the parent reads labels. Each evaluation runs two fresh processes, checks their classifier file hashes, and requires agreement on all raw findings. A failed scan, missing unit, changed input, inconsistent finding metadata or disagreement cannot become a true negative. The framework name describes source syntax. The experiment does not render a response in a browser or establish executable XSS.
+
+| Frozen file | SHA-256 after CRLF normalization |
+|---|---|
+| inputs.json | `d8d7145bdffe8258584fcb7002e28ea636721f5f67aef008a9db4bc4b4429937` |
+| oracle.json | `b307cddf64e04a93f0b8109c40ad9310dd85cd36ac335c9d5c39554760c14421` |
+
+### Paired observations
+
+The classifier files were locked before the first v3 observation. The [starting run](../benchmarks/v3/before.json) used an archive of `0289825edaf09fb3a6828e7ee58a5de990a74abd` with only the updated benchmark scripts and the frozen v3 input files added. The [first candidate run](../benchmarks/v3/first.json) used the same harness and Python 3.12.16 environment. Each record includes classifier digests, raw observations, input digests, and framework, rule, category and context scores.
+
+| Revision | TP | FP | TN | FN | Precision | Recall | F1 | FPR |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Starting | 27 | 18 | 3 | 0 | 60% | 100% | 75% | 85.71% |
+| Candidate | 27 | 0 | 21 | 0 | 100% | 100% | 100% | 0% |
+
+Six ambiguous cases triggered on both revisions and are excluded from all ratios. Each framework had 9 TP, 6 FP, 1 TN and 0 FN at the start and 9 TP, 0 FP, 7 TN and 0 FN after the change. The reductions were six false positives each for text, single-quoted titles and double-quoted titles. The unquoted group contained six positives and no negatives, so its false-positive rate is undefined.
+
+| CPython on Linux | Worker seconds | Peak process RSS in KiB |
+|---|---|---|
+| Starting | 0.0821 and 0.0730 | 25,312 and 22,524 |
+| Candidate | 0.0560 and 0.0811 | 22,528 and 22,528 |
+
+Timing covers the observation loop after importing the package. RSS is the process high-water mark. Two short runs do not support a speed or memory improvement claim. No detector was tuned to these v3 results. The project authored both the evaluation and implementation, so external blind validation remains open. The published inputs now serve as regression data.
+
+The v1 outcomes reproduced unchanged. On v2, cases 07 and 10 were the only changed outcomes, both FP to TN. The dynamic header observations were unchanged. Keep those regression results separate from v3.

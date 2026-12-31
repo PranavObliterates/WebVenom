@@ -35,8 +35,52 @@ class Check:
         }
 
 
+def valid_text(value) -> bool:
+    # JSON escapes can represent unpaired surrogates that cannot be included
+    # in the UTF-8 snapshot signed by the application test runner.
+    if type(value) is not str or not value.strip():
+        return False
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
 def distinct_ids(*groups: list[str]) -> None:
     """Reject ambiguous identities before converting receipt lists to sets."""
     for group in groups:
         if len(group) != len(set(group)) or any(name != name.strip() for name in group):
             raise ValueError
+
+
+def inventory_decision(complete: bool, matches: bool) -> bool:
+    """A valid comparison on an observed subset can disprove a policy only."""
+    if complete:
+        return matches
+    if not matches:
+        raise PartialMismatch
+    raise ValueError
+
+
+def check_subset(
+    required: list[str],
+    observed: list[str],
+    positive: list[str],
+    *,
+    expect: bool,
+    exact: bool = False,
+) -> bool:
+    """Compare outcomes on required IDs that actually have observations.
+
+    A row declares the entire positive subset of the observed IDs. An outcome
+    outside that inventory or a duplicate ID makes the whole row ambiguous.
+    Closed inventories also disallow observations outside the declared scope.
+    """
+    distinct_ids(required, observed, positive)
+    scope, seen, yes = set(required), set(observed), set(positive)
+    if not scope or not yes <= seen or (exact and not seen <= scope):
+        raise ValueError
+    checked = scope & seen
+    matches = checked <= yes if expect else checked.isdisjoint(yes)
+    return inventory_decision(scope <= seen, matches)

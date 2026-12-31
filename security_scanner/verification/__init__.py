@@ -10,7 +10,7 @@ from ..models.owasp2025_cwes import CWE_CATEGORY
 from ..models.scan_result import ControlOutcome, ScanResult
 from .checks import CHECKS
 from .receipts import protection_outcome
-from .spec import PartialMismatch
+from .spec import PartialMismatch, valid_text
 
 _BY_NAME = {check.key: check for check in CHECKS}
 _DEFAULTS = {
@@ -60,7 +60,7 @@ def _valid(value, kind):
         return type(value) is list and all(
             _valid(item, get_args(kind)[0]) for item in value
         )
-    return type(value) is kind and (kind is not str or bool(value.strip()))
+    return valid_text(value) if kind is str else type(value) is kind
 
 
 def _evaluate(check, samples):

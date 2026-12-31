@@ -2,7 +2,7 @@
 
 import re
 
-from .spec import Check, distinct_ids
+from .spec import Check, check_subset, distinct_ids
 
 
 def verified_records(submitted: list[str], verified: list[str], accepted: list[str]):
@@ -15,10 +15,7 @@ def verified_records(submitted: list[str], verified: list[str], accepted: list[s
 def integrity_channels(
     required: list[str], inventoried: list[str], enforced: list[str]
 ):
-    distinct_ids(required, inventoried, enforced)
-    if not required or not set(required + enforced) <= set(inventoried):
-        raise ValueError
-    return set(required) <= set(enforced)
+    return check_subset(required, inventoried, enforced, expect=True)
 
 
 def module_origin(approved: list[str], effective: list[str], selected: str):

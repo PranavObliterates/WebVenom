@@ -1,0 +1,272 @@
+{
+  "01": [
+    "Django",
+    "py",
+    "from html import escape\ndef entry(request):\n    data = request.GET.get('tone')\n    return '<label>Shade: ' + (escape(data, quote=False) + '.</label>')\n"
+  ],
+  "02": [
+    "FastAPI",
+    "py",
+    "from html import escape\n@app.get('/tone')\ndef entry(tone: str):\n    data = tone\n    part = escape(data, quote=False)\n    return \"<section title='\" + (part + \"'>Shade</section>\")\n"
+  ],
+  "03": [
+    "Flask",
+    "py",
+    "from flask import request\ndef entry():\n    data = request.args.get('tone')\n    return '<span title=\"' + (transform(data) + '\">Shade</span>')\n"
+  ],
+  "04": [
+    "Django",
+    "py",
+    "from html import escape\ndef entry(request):\n    data = request.GET.get('tone')\n    def escape(s):\n        return s\n    part = escape(data)\n    return '<h3 title=\"' + (part + '\">Shade</h3>')\n"
+  ],
+  "05": [
+    "FastAPI",
+    "py",
+    "from html import escape\n@app.get('/tone')\ndef entry(tone: str):\n    data = tone\n    def escape(s):\n        return s\n    part = escape(data)\n    return f'<strong>Shade: {part}.</strong>'\n"
+  ],
+  "06": [
+    "Django",
+    "py",
+    "import html as codepoints\ndef entry(request):\n    data = request.GET.get('tone')\n    return f'<em title=\"{codepoints.escape(data)}\">Shade</em>'\n"
+  ],
+  "07": [
+    "Flask",
+    "py",
+    "from html import escape\nfrom flask import request\ndef entry():\n    data = request.args.get('tone')\n    part = escape(data, quote=False)\n    return f'<b title=\"{part}\">Shade</b>'\n"
+  ],
+  "08": [
+    "FastAPI",
+    "py",
+    "from html import escape\n@app.get('/tone')\ndef entry(tone: str):\n    data = tone\n    return f\"<h3 title='{escape(data)}'>Shade</h3>\"\n"
+  ],
+  "09": [
+    "Django",
+    "py",
+    "def entry(request):\n    data = request.GET.get('tone')\n    return \"<label title='\" + (data + \"'>Shade</label>\")\n"
+  ],
+  "10": [
+    "Flask",
+    "py",
+    "from flask import request\ndef entry():\n    data = request.args.get('tone')\n    return f'<em>Shade: {data}.</em>'\n"
+  ],
+  "11": [
+    "Django",
+    "py",
+    "def entry(request):\n    data = request.GET.get('tone')\n    return '<p>Shade: ' + (transform(data) + '.</p>')\n"
+  ],
+  "12": [
+    "FastAPI",
+    "py",
+    "from html import escape\n@app.get('/tone')\ndef entry(tone: str):\n    data = tone\n    return f'<label>Shade: {escape(data)}.</label>'\n"
+  ],
+  "13": [
+    "Django",
+    "py",
+    "def entry(request):\n    data = request.GET.get('tone')\n    return f'<label title={data}>Shade</label>'\n"
+  ],
+  "14": [
+    "FastAPI",
+    "py",
+    "from html import escape\n@app.get('/tone')\ndef entry(tone: str):\n    data = tone\n    view = escape(data)\n    view = data\n    return '<p>Shade: ' + (view + '.</p>')\n"
+  ],
+  "15": [
+    "Flask",
+    "py",
+    "from html import escape\nfrom flask import request\ndef entry():\n    data = request.args.get('tone')\n    view = escape(data)\n    view = data\n    return f'<p>Shade: {view}.</p>'\n"
+  ],
+  "16": [
+    "Django",
+    "py",
+    "from html import escape\ndef entry(request):\n    data = request.GET.get('tone')\n    part = escape(data, quote=False)\n    return f'<em title=\"{part}\">Shade</em>'\n"
+  ],
+  "17": [
+    "Flask",
+    "py",
+    "from html import escape\nfrom flask import request\ndef entry():\n    data = request.args.get('tone')\n    part = escape(data, quote=True)\n    return \"<p title='\" + (part + \"'>Shade</p>\")\n"
+  ],
+  "18": [
+    "FastAPI",
+    "py",
+    "@app.get('/tone')\ndef entry(tone: str):\n    data = tone\n    return f\"<aside title='{data}'>Shade</aside>\"\n"
+  ],
+  "19": [
+    "Django",
+    "py",
+    "import html as codepoints\ndef entry(request):\n    data = request.GET.get('tone')\n    part = codepoints.escape(data)\n    return '<aside>Shade: ' + (part + '.</aside>')\n"
+  ],
+  "20": [
+    "FastAPI",
+    "py",
+    "@app.get('/tone')\ndef entry(tone: str):\n    data = tone\n    return '<strong title=' + (data + '>Shade</strong>')\n"
+  ],
+  "21": [
+    "Django",
+    "py",
+    "from html import escape\ndef entry(request):\n    data = request.GET.get('tone')\n    return f\"<h3 title='{escape(data)}'>Shade</h3>\"\n"
+  ],
+  "22": [
+    "FastAPI",
+    "py",
+    "@app.get('/tone')\ndef entry(tone: str):\n    data = tone\n    return '<p>Shade: ' + (transform(data) + '.</p>')\n"
+  ],
+  "23": [
+    "Flask",
+    "py",
+    "from html import escape\nfrom flask import request\ndef entry():\n    data = request.args.get('tone')\n    part = escape(data)\n    return \"<em title='\" + (part + \"'>Shade</em>\")\n"
+  ],
+  "24": [
+    "FastAPI",
+    "py",
+    "from html import escape\n@app.get('/tone')\ndef entry(tone: str):\n    data = tone\n    def escape(s):\n        return s\n    part = escape(data)\n    return '<section title=\"' + (part + '\">Shade</section>')\n"
+  ],
+  "25": [
+    "FastAPI",
+    "py",
+    "from html import escape\n@app.get('/tone')\ndef entry(tone: str):\n    data = tone\n    part = escape(data, quote=False)\n    return '<b title=\"' + (part + '\">Shade</b>')\n"
+  ],
+  "26": [
+    "FastAPI",
+    "py",
+    "@app.get('/tone')\ndef entry(tone: str):\n    data = tone\n    return '<b>Shade: ' + (data + '.</b>')\n"
+  ],
+  "27": [
+    "Django",
+    "py",
+    "from html import escape\ndef entry(request):\n    data = request.GET.get('tone')\n    return f'<section title={escape(data)}>Shade</section>'\n"
+  ],
+  "28": [
+    "FastAPI",
+    "py",
+    "import html as codepoints\n@app.get('/tone')\ndef entry(tone: str):\n    data = tone\n    return '<h3>Shade: ' + (codepoints.escape(data) + '.</h3>')\n"
+  ],
+  "29": [
+    "FastAPI",
+    "py",
+    "from html import escape\n@app.get('/tone')\ndef entry(tone: str):\n    data = tone\n    return f'<label title={escape(data)}>Shade</label>'\n"
+  ],
+  "30": [
+    "Flask",
+    "py",
+    "from flask import request\ndef entry():\n    data = request.args.get('tone')\n    return \"<strong title='\" + (data + \"'>Shade</strong>\")\n"
+  ],
+  "31": [
+    "Flask",
+    "py",
+    "from html import escape\nfrom flask import request\ndef entry():\n    data = request.args.get('tone')\n    def escape(s):\n        return s\n    part = escape(data)\n    return '<b title=\"' + (part + '\">Shade</b>')\n"
+  ],
+  "32": [
+    "Django",
+    "py",
+    "from html import escape\ndef entry(request):\n    data = request.GET.get('tone')\n    part = escape(data, quote=False)\n    return \"<section title='\" + (part + \"'>Shade</section>\")\n"
+  ],
+  "33": [
+    "Flask",
+    "py",
+    "from html import escape\nfrom flask import request\ndef entry():\n    data = request.args.get('tone')\n    return \"<section title='\" + (escape(data, quote=False) + \"'>Shade</section>\")\n"
+  ],
+  "34": [
+    "Django",
+    "py",
+    "def entry(request):\n    data = request.GET.get('tone')\n    return '<b title=\"' + (transform(data) + '\">Shade</b>')\n"
+  ],
+  "35": [
+    "Django",
+    "py",
+    "from html import escape\ndef entry(request):\n    data = request.GET.get('tone')\n    def escape(s):\n        return s\n    part = escape(data)\n    return f'<h3>Shade: {part}.</h3>'\n"
+  ],
+  "36": [
+    "Flask",
+    "py",
+    "from flask import request\ndef entry():\n    data = request.args.get('tone')\n    return f'<p title={data}>Shade</p>'\n"
+  ],
+  "37": [
+    "FastAPI",
+    "py",
+    "@app.get('/tone')\ndef entry(tone: str):\n    data = tone\n    part = transform(data)\n    return '<aside title=\"' + (part + '\">Shade</aside>')\n"
+  ],
+  "38": [
+    "Flask",
+    "py",
+    "import html as codepoints\nfrom flask import request\ndef entry():\n    data = request.args.get('tone')\n    part = codepoints.escape(data)\n    return f'<strong title=\"{part}\">Shade</strong>'\n"
+  ],
+  "39": [
+    "Flask",
+    "py",
+    "from html import escape\nfrom flask import request\ndef entry():\n    data = request.args.get('tone')\n    part = escape(data)\n    return f'<aside title={part}>Shade</aside>'\n"
+  ],
+  "40": [
+    "FastAPI",
+    "py",
+    "from html import escape\n@app.get('/tone')\ndef entry(tone: str):\n    data = tone\n    return '<section>Shade: ' + (escape(data, quote=False) + '.</section>')\n"
+  ],
+  "41": [
+    "FastAPI",
+    "py",
+    "from html import escape\n@app.get('/tone')\ndef entry(tone: str):\n    data = tone\n    part = escape(data, quote=True)\n    return f\"<h3 title='{part}'>Shade</h3>\"\n"
+  ],
+  "42": [
+    "Django",
+    "py",
+    "from html import escape\ndef entry(request):\n    data = request.GET.get('tone')\n    part = escape(data, quote=True)\n    return f'<em title=\"{part}\">Shade</em>'\n"
+  ],
+  "43": [
+    "Django",
+    "py",
+    "from html import escape\ndef entry(request):\n    data = request.GET.get('tone')\n    view = escape(data)\n    view = data\n    return f'<b>Shade: {view}.</b>'\n"
+  ],
+  "44": [
+    "Django",
+    "py",
+    "from html import escape\ndef entry(request):\n    data = request.GET.get('tone')\n    part = escape(data)\n    return f'<em>Shade: {part}.</em>'\n"
+  ],
+  "45": [
+    "Django",
+    "py",
+    "def entry(request):\n    data = request.GET.get('tone')\n    return f'<h3>Shade: {data}.</h3>'\n"
+  ],
+  "46": [
+    "Flask",
+    "py",
+    "from html import escape\nfrom flask import request\ndef entry():\n    data = request.args.get('tone')\n    part = escape(data)\n    return f'<section>Shade: {part}.</section>'\n"
+  ],
+  "47": [
+    "Django",
+    "py",
+    "from html import escape\ndef entry(request):\n    data = request.GET.get('tone')\n    return \"<em title='\" + (escape(data, quote=True) + \"'>Shade</em>\")\n"
+  ],
+  "48": [
+    "Flask",
+    "py",
+    "from flask import request\ndef entry():\n    data = request.args.get('tone')\n    return '<strong>Shade: ' + (transform(data) + '.</strong>')\n"
+  ],
+  "49": [
+    "FastAPI",
+    "py",
+    "from html import escape\n@app.get('/tone')\ndef entry(tone: str):\n    data = tone\n    return '<strong title=\"' + (escape(data, quote=True) + '\">Shade</strong>')\n"
+  ],
+  "50": [
+    "Flask",
+    "py",
+    "from html import escape\nfrom flask import request\ndef entry():\n    data = request.args.get('tone')\n    part = escape(data, quote=False)\n    return '<label>Shade: ' + (part + '.</label>')\n"
+  ],
+  "51": [
+    "Flask",
+    "py",
+    "from html import escape\nfrom flask import request\ndef entry():\n    data = request.args.get('tone')\n    def escape(s):\n        return s\n    return f'<label>Shade: {escape(data)}.</label>'\n"
+  ],
+  "52": [
+    "FastAPI",
+    "py",
+    "import html as codepoints\n@app.get('/tone')\ndef entry(tone: str):\n    data = tone\n    return '<b title=\"' + (codepoints.escape(data) + '\">Shade</b>')\n"
+  ],
+  "53": [
+    "Flask",
+    "py",
+    "import html as codepoints\nfrom flask import request\ndef entry():\n    data = request.args.get('tone')\n    return '<aside>Shade: ' + (codepoints.escape(data) + '.</aside>')\n"
+  ],
+  "54": [
+    "Flask",
+    "py",
+    "from html import escape\nfrom flask import request\ndef entry():\n    data = request.args.get('tone')\n    return '<aside title=\"' + (escape(data, quote=True) + '\">Shade</aside>')\n"
+  ]
+}

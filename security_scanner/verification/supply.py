@@ -3,20 +3,13 @@
 import re
 from datetime import date
 
-from .spec import Check, distinct_ids
+from .spec import Check, check_subset, inventory_decision, distinct_ids
 
 
 def advertised_actions(
     advertised: list[str], exercised: list[str], supported: list[str]
 ):
-    distinct_ids(advertised, exercised, supported)
-    if (
-        not advertised
-        or set(advertised) != set(exercised)
-        or not set(supported) <= set(exercised)
-    ):
-        raise ValueError
-    return set(advertised) <= set(supported)
+    return check_subset(advertised, exercised, supported, expect=True, exact=True)
 
 
 def component_support(release_date: str, supported_through: str):
@@ -32,16 +25,8 @@ def component_support(release_date: str, supported_through: str):
 def upgrade_path(
     inventory: list[str], attempted: list[str], updated: list[str], replaced: list[str]
 ):
-    # One final disposition per component within a single release window.
-    distinct_ids(inventory, attempted, updated, replaced)
-    if (
-        not inventory
-        or set(inventory) != set(attempted)
-        or not set(updated + replaced) <= set(inventory)
-        or not set(updated).isdisjoint(replaced)
-    ):
-        raise ValueError
-    return set(inventory) == set(updated + replaced)
+    # Each attempted item can have at most one final disposition.
+    return check_subset(inventory, attempted, updated + replaced, expect=True, exact=True)
 
 
 def component_sources(
@@ -59,12 +44,12 @@ def component_sources(
         or any(
             source != source.strip() for source in approved_sources + observed_sources
         )
-        or not set(inventory) <= set(observed_components)
     ):
         raise ValueError
-    return dict(zip(inventory, approved_sources)) == dict(
-        zip(observed_components, observed_sources)
-    )
+    approved = dict(zip(inventory, approved_sources))
+    observed = dict(zip(observed_components, observed_sources))
+    # An unexpected addition also violates this closed component inventory.
+    return inventory_decision(approved.keys() <= observed.keys(), observed.items() <= approved.items())
 
 
 CHECKS = (

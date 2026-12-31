@@ -1,6 +1,6 @@
 """Access tests on recorded decisions. Identifiers must come from the trusted side."""
 
-from .spec import Check
+from .spec import Check, check_subset, distinct_ids, inventory_decision
 
 
 # A01. Use opaque labels from a fixture, never real identities or field values.
@@ -32,13 +32,7 @@ def alternate_routes(
     allowed: bool,
     granted_routes: list[str],
 ):
-    if (
-        not routes
-        or set(routes) != set(observed_routes)
-        or not set(granted_routes) <= set(routes)
-    ):
-        raise ValueError
-    return set(granted_routes) == (set(routes) if allowed else set())
+    return check_subset(routes, observed_routes, granted_routes, expect=allowed, exact=True)
 
 
 def permission_copy(before: int, after: int):
@@ -93,19 +87,12 @@ def default_deny(
 def access_matrix(
     operations: list[str], allowed: list[str], granted: list[str], denied: list[str]
 ):
-    # One subject/resource per row. Missing, overlapping or duplicate decisions
-    # cannot establish the expected partition.
-    for group in (operations, allowed, granted, denied):
-        if len(set(group)) != len(group):
-            raise ValueError
-    if (
-        not operations
-        or not set(allowed) <= set(operations)
-        or set(granted) & set(denied)
-        or set(granted + denied) != set(operations)
-    ):
+    distinct_ids(operations, allowed, granted, denied)
+    scope, permitted = set(operations), set(allowed)
+    yes, no = set(granted), set(denied)
+    if not scope or not permitted <= scope or yes & no or not (yes | no) <= scope:
         raise ValueError
-    return set(granted) == set(allowed)
+    return inventory_decision(scope == (yes | no), yes <= permitted and no.isdisjoint(permitted))
 
 
 def private_handles(private_handles: list[int], inherited_handles: list[int]):

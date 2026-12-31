@@ -25,8 +25,12 @@ def unique_fields(pairs):
 
 
 def frozen(name):
-    data = (ROOT / (name + ".json")).read_bytes().replace(b"\r\n", b"\n")
-    if hashlib.sha256(data).hexdigest() != PINS[name]:
+    return read_pinned(ROOT, PINS, name)
+
+
+def read_pinned(root, pins, name):
+    data = (root / (name + ".json")).read_bytes().replace(b"\r\n", b"\n")
+    if hashlib.sha256(data).hexdigest() != pins[name]:
         raise ValueError("Changed " + name)
     return json.loads(data, object_pairs_hook=unique_fields)
 
@@ -78,10 +82,10 @@ def django_observation(headers):
     )
 
 
-def worker(mode):
+def worker(mode, read=frozen):
     started = time.perf_counter()
     rows = {}
-    for key, (framework, kind, payload) in frozen("inputs").items():
+    for key, (framework, kind, payload) in read("inputs").items():
         if mode != mode_for(kind):
             continue
         try:
@@ -99,10 +103,10 @@ def worker(mode):
     return dict(rows=rows, seconds=time.perf_counter() - started, peak_rss_kib=rss)
 
 
-def repeat(mode):
+def repeat(mode, module="scripts.benchmark_v2"):
     try:
         output = subprocess.run(
-            [sys.executable, "-m", "scripts.benchmark_v2", mode],
+            [sys.executable, "-m", module, mode],
             check=True,
             capture_output=True,
             timeout=90,
@@ -146,15 +150,19 @@ def classify(label, mode, rule, cwe, status, observations):
 
 
 def evaluate():
-    inputs = frozen("inputs")
-    oracle = frozen("oracle")
+    return evaluate_cohort(frozen("inputs"), frozen("oracle"), PINS, MODES, repeat)
+
+
+def evaluate_cohort(inputs, oracle, pins, modes, run_worker):
+    if not inputs or {mode_for(item[1]) for item in inputs.values()} != set(modes):
+        raise ValueError("Missing or unexpected evaluation mode")
     if inputs.keys() != oracle["units"].keys():
         raise ValueError("Unpaired observations")
-    report = dict(pins=PINS, runs={}, units={}, valid=True, scores={})
+    report = dict(pins=pins, runs={}, units={}, valid=True, scores={})
     seen = set()
-    for mode in MODES:
+    for mode in modes:
         keys = [k for k, (_, kind, _) in inputs.items() if mode_for(kind) == mode]
-        runs = [repeat(mode), repeat(mode)]
+        runs = [run_worker(mode), run_worker(mode)]
         report["runs"][mode] = runs
         if any(set(r["rows"]) != set(keys) or "error" in r for r in runs):
             report["valid"] = False
@@ -187,7 +195,7 @@ def evaluate():
     if not report["valid"]:
         return report
     # Combining modes is descriptive. Neither worker receives the oracle.
-    for mode in (*MODES, "pooled"):
+    for mode in ((*modes, "pooled") if len(modes) > 1 else modes):
         rows = [r for r in report["units"].values() if mode in (r["mode"], "pooled")]
         scores = report["scores"][mode] = {"total": metrics(r["outcome"] for r in rows)}
         for field in ("framework", "category", "cwe", "rule"):

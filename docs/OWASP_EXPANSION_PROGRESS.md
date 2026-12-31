@@ -260,3 +260,27 @@ Starting commit [148a5282139df70f94f271c3845fb3724ae028e0](https://github.com/Pr
 Both runs had 12 passing subtests and five optional browser skips in the standard suite. Check the new commit's own browser and cross-platform jobs. Local validation passed both unchanged ratio gates, Ruff, syntax compilation, three Node tests, the three framework scripts, temporary Java, PHP and C fixtures, an offline wheel build and a minimal install without the signing extra. The verification package covered 1202/1202 statements and 520/520 branches. Worker observations used Flask 3.1.3, Django 6.1.4 and FastAPI 0.170.3.
 
 The catalogue still has 241 partially addressed IDs, four specialist reviews and four reference-only IDs. The 196 comparisons need trustworthy application evidence. The next independent assignment should freeze a new, unseen HTML text and attribute corpus before assessing any change in escaping behavior. Do not reuse the two known false positives as blind evidence. Identify this commit with `git log -1 -S "Signed application test results and independent measurement" -- docs/OWASP_EXPANSION_PROGRESS.md` and verify its own CI run.
+
+## 31 December 2026 — HTML context and partial inventory evidence
+
+Started at [0289825edaf09fb3a6828e7ee58a5de990a74abd](https://github.com/PranavObliterates/WebVenom/commit/0289825edaf09fb3a6828e7ee58a5de990a74abd) with [10 successful jobs](https://github.com/PranavObliterates/WebVenom/actions/runs/52933179586). Confirm the successor separately with `git log -1 -S "HTML context and partial inventory evidence" -- docs/OWASP_EXPANSION_PROGRESS.md` and its own push run.
+
+**A05.** The earlier concatenation path treated every escaped value as raw. The formatting paths now share an output context check. Each substitution must have evidence of suitable encoding. Unknown or shadowed helpers, unsupported formatting, unquoted attributes and URL or script contexts keep a potential finding. The shared tracker follows the child of a starred argument. The static rule ID, subtype, potential status and both report editions are unchanged. See the [paired benchmark and original observations](VALIDATION.md#html-construction-benchmark). The 48 scored v3 cases went from 27 TP, 18 FP, 3 TN, 0 FN to 27 TP, 0 FP, 21 TN, 0 FN. Six ambiguous cases were excluded. The first v2 result remains intact.
+
+**All ten categories.** The mixed-input tests exercise 576 schema fields across 196 offline policies. For each field they omit it, supply null and supply a wrong type alongside one matching and one mismatched record. Both report editions preserve the mismatch without granting credit for invalid rows. Across 394 text substitutions in 163 policies, a lone high surrogate originally yielded 65 matches, 200 mismatches and 129 incomplete cases. All 394 are now incomplete. The low-surrogate variation also passed. A09 checks nested log values, and event inventories reject identifiers that cannot be represented in UTF-8.
+
+**Incomplete inventories.** Twelve more policies in A01, A02, A03, A04, A06, A07, A08 and A10 retain a known mismatch on the observed subset. Missing observations still make the overall result incomplete. See [the interpretation and API example](PYTHON_CONTROLS.md#missing-observations-and-observed-failures). Receipts must accurately describe every observed outcome. A missing outcome is not evidence of a decision.
+
+**Development failures retained in the record.** Before correction, 22 of the first 57 HTML controls failed, three of four admission tests failed and 15 of 16 partial inventory tests failed. A subsequent nested log test exposed escaped invalid Unicode. Two further formatting cases exposed dropped starred arguments. The final runs include those controls. These are development test counts, outside the frozen measurement.
+
+| CPython 3.12 measurement | Starting CI | Candidate locally on 3.12.16 |
+|---|---:|---:|
+| Standard suite | 1124 | 1235 |
+| Non-performance suite | 1104 | 1215 |
+| Covered statements | 6354/7289 | 6512/7421 |
+| Covered branches | 2875/3612 | 2989/3690 |
+| Installed Python files compared | 69 | 70 |
+
+Each local suite also recorded 12 passing subtests and five optional browser skips. Both existing coverage gates passed. The verification package covered all 1203 statements and 504 branches. The HTML context helper covered 164/167 statements and 108/108 branches. Ruff, compilation, Python 3.10 grammar, three Node tests, all three framework development scripts, all three benchmark cohorts and the isolated wheel comparison passed. The installed CLI returned 0 for the signed synthetic review and 2 after swapping a matching observation. The existing validation job now retains all three benchmark reports.
+
+The catalogue still has 54 scanner candidates by CWE and 196 offline comparisons with nine overlaps. That is 241 partially supported identifiers, four specialist reviews and four reference-only entries. No additional CWE credit is claimed. The next validation priority is a separately authored set of rendering cases spanning real framework response types, restored or overridden encoders, and mixed output contexts. Keep this cohort as public regression data and measure unsupported and ambiguous cases separately.

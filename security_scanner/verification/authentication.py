@@ -2,7 +2,7 @@
 
 import re
 
-from .spec import Check
+from .spec import Check, check_subset
 
 
 # A07. Only counts, factor classes, durations and synthetic generation numbers.
@@ -197,13 +197,7 @@ def provider_failure(
 def critical_operations(
     critical: list[str], tested_anonymously: list[str], completed: list[str]
 ):
-    if (
-        not critical
-        or not set(critical) <= set(tested_anonymously)
-        or not set(completed) <= set(tested_anonymously)
-    ):
-        raise ValueError
-    return set(critical).isdisjoint(completed)
+    return check_subset(critical, tested_anonymously, completed, expect=False)
 
 
 def passwordless_primary(
@@ -258,13 +252,7 @@ def step_up(
 def blocked_samples(
     weak_ids: list[str], tested_ids: list[str], accepted_ids: list[str]
 ):
-    if (
-        not weak_ids
-        or not set(weak_ids) <= set(tested_ids)
-        or not set(accepted_ids) <= set(tested_ids)
-    ):
-        raise ValueError
-    return set(weak_ids).isdisjoint(accepted_ids)
+    return check_subset(weak_ids, tested_ids, accepted_ids, expect=False)
 
 
 def initial_replacement(

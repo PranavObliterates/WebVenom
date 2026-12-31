@@ -930,7 +930,7 @@ def is_node_tainted(
         target_expr = node.value if t is ast.Await else node.operand
         return is_node_tainted(parsed, target_expr, tainted, safe_vars, active_func_args, safe_calls)
 
-    if t is ast.NamedExpr:
+    if t is ast.NamedExpr or t is ast.Starred:
         return is_node_tainted(parsed, node.value, tainted, safe_vars, active_func_args, safe_calls)
 
     if t is ast.Dict:

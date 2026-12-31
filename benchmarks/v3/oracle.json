@@ -1,0 +1,284 @@
+{
+  "contexts": {
+    "01": "text",
+    "02": "single",
+    "03": "unknown-attribute",
+    "04": "double",
+    "05": "text",
+    "06": "double",
+    "07": "double",
+    "08": "single",
+    "09": "single",
+    "10": "text",
+    "11": "unknown-text",
+    "12": "text",
+    "13": "unquoted",
+    "14": "text",
+    "15": "text",
+    "16": "double",
+    "17": "single",
+    "18": "single",
+    "19": "text",
+    "20": "unquoted",
+    "21": "single",
+    "22": "unknown-text",
+    "23": "single",
+    "24": "double",
+    "25": "double",
+    "26": "text",
+    "27": "unquoted",
+    "28": "text",
+    "29": "unquoted",
+    "30": "single",
+    "31": "double",
+    "32": "single",
+    "33": "single",
+    "34": "unknown-attribute",
+    "35": "text",
+    "36": "unquoted",
+    "37": "unknown-attribute",
+    "38": "double",
+    "39": "unquoted",
+    "40": "text",
+    "41": "single",
+    "42": "double",
+    "43": "text",
+    "44": "text",
+    "45": "text",
+    "46": "text",
+    "47": "single",
+    "48": "unknown-text",
+    "49": "double",
+    "50": "text",
+    "51": "text",
+    "52": "double",
+    "53": "text",
+    "54": "double"
+  },
+  "rules": {
+    "html": [
+      "WV-XSS-HTML-CONSTRUCTION",
+      "CWE-79",
+      "A05",
+      "potential"
+    ]
+  },
+  "units": {
+    "01": [
+      "html",
+      "negative"
+    ],
+    "02": [
+      "html",
+      "positive"
+    ],
+    "03": [
+      "html",
+      "ambiguous"
+    ],
+    "04": [
+      "html",
+      "positive"
+    ],
+    "05": [
+      "html",
+      "positive"
+    ],
+    "06": [
+      "html",
+      "negative"
+    ],
+    "07": [
+      "html",
+      "positive"
+    ],
+    "08": [
+      "html",
+      "negative"
+    ],
+    "09": [
+      "html",
+      "positive"
+    ],
+    "10": [
+      "html",
+      "positive"
+    ],
+    "11": [
+      "html",
+      "ambiguous"
+    ],
+    "12": [
+      "html",
+      "negative"
+    ],
+    "13": [
+      "html",
+      "positive"
+    ],
+    "14": [
+      "html",
+      "positive"
+    ],
+    "15": [
+      "html",
+      "positive"
+    ],
+    "16": [
+      "html",
+      "positive"
+    ],
+    "17": [
+      "html",
+      "negative"
+    ],
+    "18": [
+      "html",
+      "positive"
+    ],
+    "19": [
+      "html",
+      "negative"
+    ],
+    "20": [
+      "html",
+      "positive"
+    ],
+    "21": [
+      "html",
+      "negative"
+    ],
+    "22": [
+      "html",
+      "ambiguous"
+    ],
+    "23": [
+      "html",
+      "negative"
+    ],
+    "24": [
+      "html",
+      "positive"
+    ],
+    "25": [
+      "html",
+      "positive"
+    ],
+    "26": [
+      "html",
+      "positive"
+    ],
+    "27": [
+      "html",
+      "positive"
+    ],
+    "28": [
+      "html",
+      "negative"
+    ],
+    "29": [
+      "html",
+      "positive"
+    ],
+    "30": [
+      "html",
+      "positive"
+    ],
+    "31": [
+      "html",
+      "positive"
+    ],
+    "32": [
+      "html",
+      "positive"
+    ],
+    "33": [
+      "html",
+      "positive"
+    ],
+    "34": [
+      "html",
+      "ambiguous"
+    ],
+    "35": [
+      "html",
+      "positive"
+    ],
+    "36": [
+      "html",
+      "positive"
+    ],
+    "37": [
+      "html",
+      "ambiguous"
+    ],
+    "38": [
+      "html",
+      "negative"
+    ],
+    "39": [
+      "html",
+      "positive"
+    ],
+    "40": [
+      "html",
+      "negative"
+    ],
+    "41": [
+      "html",
+      "negative"
+    ],
+    "42": [
+      "html",
+      "negative"
+    ],
+    "43": [
+      "html",
+      "positive"
+    ],
+    "44": [
+      "html",
+      "negative"
+    ],
+    "45": [
+      "html",
+      "positive"
+    ],
+    "46": [
+      "html",
+      "negative"
+    ],
+    "47": [
+      "html",
+      "negative"
+    ],
+    "48": [
+      "html",
+      "ambiguous"
+    ],
+    "49": [
+      "html",
+      "negative"
+    ],
+    "50": [
+      "html",
+      "negative"
+    ],
+    "51": [
+      "html",
+      "positive"
+    ],
+    "52": [
+      "html",
+      "negative"
+    ],
+    "53": [
+      "html",
+      "negative"
+    ],
+    "54": [
+      "html",
+      "negative"
+    ]
+  }
+}

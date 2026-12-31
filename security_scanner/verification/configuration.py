@@ -2,7 +2,7 @@
 
 import re
 
-from .spec import Check, distinct_ids
+from .spec import Check, check_subset
 
 
 def config_variation(configured: list[int], observed: list[int]):
@@ -25,14 +25,7 @@ def dtd_disabled(plain_accepted: bool, dtd_accepted: bool):
 def production_debug(
     components: list[str], inspected: list[str], debug_enabled: list[str]
 ):
-    distinct_ids(components, inspected, debug_enabled)
-    if (
-        not components
-        or set(components) != set(inspected)
-        or not set(debug_enabled) <= set(inspected)
-    ):
-        raise ValueError
-    return not debug_enabled
+    return check_subset(components, inspected, debug_enabled, expect=False, exact=True)
 
 
 def _cookie_flag(attributes, flag):

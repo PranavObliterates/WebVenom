@@ -1,6 +1,6 @@
 """Offline protection contracts for local test observations."""
 
-from .spec import Check, PartialMismatch, distinct_ids
+from .spec import Check, check_subset, PartialMismatch, distinct_ids
 
 
 def password_profile(required_profile: str, effective_profile: str, reversible: bool):
@@ -26,10 +26,7 @@ def trusted_chain(
 def transfer_protection(
     required_ids: list[str], observed_ids: list[str], secure_ids: list[str]
 ):
-    distinct_ids(required_ids, observed_ids, secure_ids)
-    if not required_ids or not set(required_ids + secure_ids) <= set(observed_ids):
-        raise ValueError
-    return set(required_ids) <= set(secure_ids)
+    return check_subset(required_ids, observed_ids, secure_ids, expect=True)
 
 
 def managed_key_sources(slots: list[str], providers: list[str], managed: list[str]):

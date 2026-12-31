@@ -5,6 +5,7 @@ and optional presence flags. A retry must have its own attempt ID.
 """
 
 from ..models.scan_result import ControlOutcome, StorageEvidence
+from .spec import valid_text
 
 _PROVIDER = {"protected", "failed", "timeout"}
 _EFFECT = {"committed", "aborted"}
@@ -12,7 +13,7 @@ _FIELDS = {"attempt", "sequence", "event"}
 
 
 def _identifier(value):
-    return type(value) is str and bool(value) and value == value.strip()
+    return valid_text(value) and value == value.strip()
 
 
 def _decision(records):

@@ -340,7 +340,9 @@ pip install -e ".[dev]"
 pytest
 ```
 
-Run the [second synthetic benchmark](docs/VALIDATION.md#second-synthetic-benchmark) with `python -m scripts.benchmark_v2`. The first 30 cases yielded two static false positives on escaped HTML text and zero dynamic false positives across six negative header cases. Six ambiguous observations were excluded. These are narrow tests of three rules.
+For [HTML output validation](docs/VALIDATION.md#html-construction-benchmark), run `python -m scripts.benchmark_v3`. On the same 48 scored synthetic cases, false positives fell from 18 to zero while all 27 positive cases remained flagged. Six uncertain cases are reported separately. These results concern one static HTML construction rule. They establish neither browser execution nor application-wide accuracy.
+
+The [earlier 30-case benchmark](docs/VALIDATION.md#second-synthetic-benchmark) runs with `python -m scripts.benchmark_v2`. Its two original escaped-text false positives remain in the historical record. Both now pass as regression cases.
 
 Run the framework development checks separately:
 

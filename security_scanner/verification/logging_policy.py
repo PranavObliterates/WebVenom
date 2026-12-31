@@ -27,6 +27,9 @@ def log_boundaries(message: str, physical_record: str):
             object_pairs_hook=unique_fields,
             parse_constant=reject_constant,
         )
+        # A valid outer UTF-8 record can still contain escaped lone surrogates
+        # or non-finite parsed numbers in its nested fields.
+        json.dumps(event, ensure_ascii=False, allow_nan=False).encode("utf-8")
     except (json.JSONDecodeError, RecursionError):
         return False
     return isinstance(event, dict) and event.get("message") == message

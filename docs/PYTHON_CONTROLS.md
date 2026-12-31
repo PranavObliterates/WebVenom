@@ -179,6 +179,42 @@ The union means partial support, including comparisons of caller-supplied metada
 
 The `scope` values in `review_plan()` now distinguish `reference-only` from `manual`. The summary retains `outside_python` for compatibility. A zero in that column means an observation schema is available for every previously external item. It does not mean that Python collected platform evidence. The `companion_evidence` flag marks the nine entries originally routed to external reviewers. Each control must still be assessed for applicability.
 
+### Missing observations and observed failures
+
+Each policy result has separate `failed_rows` and `invalid_rows` lists. When an internally consistent subset already demonstrates a failure, the row is evaluated once and also appears in `partial_failure_rows`. The overall state stays `incomplete`. A missing item alone never establishes a violation. Every listed positive subset must be exhaustive for the items actually observed. If it is unknown whether an item succeeded, leave it out of the observed set as well.
+
+For example, the application below was inspected on one of two components. It reported debug mode on the inspected component.
+
+```python
+from webvenom import verify_controls
+
+result = verify_controls("local fixture", {
+    "production_debug": [{
+        "components": ["web", "worker"],
+        "inspected": ["web"],
+        "debug_enabled": ["web"],
+    }],
+})
+item, = result.control_results
+assert result.incomplete and item.partial_failures == item.failed == (1,)
+assert len(result.findings) == 1
+```
+
+| 2025 category | Comparisons retaining an observed failure during partial review |
+|---|---|
+| A01 | `alternate_routes`, `access_matrix` |
+| A02 | `production_debug` |
+| A03 | `advertised_actions`, `upgrade_path`, `component_sources` |
+| A04 | `transfer_protection`, `nonce_accounting` |
+| A06 | `protected_assets` |
+| A07 | `critical_operations`, `blocked_samples` |
+| A08 | `integrity_channels` |
+| A10 | `exception_detection`, `java_throws` |
+
+Supply distinct identifiers without surrounding whitespace for the observed subsets. Repeated IDs, contradictory decisions and outcomes for unobserved items invalidate these rows. An unexpected installed component is a mismatch under the closed `component_sources` policy. The route, operation, debug, advertised action and upgrade tests require a declared scope. In the other set comparisons, unrelated observed items do not satisfy a missing requirement.
+
+For all ten categories, supply UTF-8 representable text. An unpaired surrogate in an unsigned policy row invalidates that row, including inside a string list. Nested JSON log values are checked for UTF-8 and finite numeric values. A malformed signed snapshot cannot establish a verified signature. The CLI returns 2 for incomplete reviews even when some observations already indicate mismatches.
+
 ### Interpreting contracts
 
 - **A01** requires a disjoint and complete allow/deny partition for an access matrix. Use the descriptor identity of an opened file for POSIX and the file ID plus volume for a Windows hard link. Reader lists must come from the fixture. These comparisons cannot establish race freedom or full ACL behavior. The original checks compare exact role actions, permitted objects, disclosed fields, delegated rights, alternate entry points and affected tenants. Supply all observed routes, including denials. The permission copy check uses POSIX bits from 0 to 0o777. It cannot establish ownership, ACLs or link safety.

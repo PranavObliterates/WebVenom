@@ -134,6 +134,12 @@ jobs:
       - name: Repeat offline observations
         if: always()
         run: python -m scripts.benchmark > observations.json
+      - name: Repeat framework observations
+        if: always()
+        run: python -m scripts.benchmark_v2 > observations-v2.json
+      - name: Repeat HTML construction observations
+        if: always()
+        run: python -m scripts.benchmark_v3 > observations-v3.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -141,3 +147,5 @@ jobs:
           path: |
             coverage.json
             observations.json
+            observations-v2.json
+            observations-v3.json
