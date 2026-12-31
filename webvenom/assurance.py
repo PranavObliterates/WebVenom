@@ -71,7 +71,38 @@ def review_message(*, release_sha256, cwe, evidence_sha256, decision, issued_at,
     ).encode("ascii")
 
 
-def _review_status(cwe, receipt, key, release_sha256, as_of):
+_DOCUMENT_PREFIX = b"webvenom:documents:v1\n"
+
+
+def review_evidence(cwe, documents):
+    """Build deterministic evidence bytes for the existing review_message API.
+
+    The reviewer signs a role-specific manifest. The verifier recreates it
+    from the actual supporting records without parsing or exporting them.
+    """
+    import hashlib
+    import json
+    from security_scanner.verification.review import DOCUMENT_ROLES
+
+    expected = {f"CWE-{n}": roles for n, roles in DOCUMENT_ROLES.items()}
+    if type(cwe) is not str or cwe not in expected:
+        raise ValueError("Expected a specialist CWE")
+    if type(documents) is not dict or set(documents) != set(expected[cwe]):
+        raise ValueError("Expected exactly the document roles listed by review_plan")
+    digests = {}
+    for role in expected[cwe]:
+        data = documents[role]
+        if type(data) is not bytes or not data.strip():
+            raise ValueError("Supply nonempty document bytes")
+        digests[role] = hashlib.sha256(data).hexdigest()
+    if len(set(digests.values())) != len(digests):
+        raise ValueError("Supply distinct records for separate roles")
+    return _DOCUMENT_PREFIX + json.dumps(
+        [cwe, digests], sort_keys=True, separators=(",", ":")
+    ).encode("ascii")
+
+
+def _review_status(cwe, receipt, key, release_sha256, as_of, documents):
     import hashlib
 
     if receipt is None:
@@ -96,14 +127,29 @@ def _review_status(cwe, receipt, key, release_sha256, as_of):
         return "invalid"
     if not receipt["issued_at"] <= as_of < receipt["expires_at"]:
         return "out-of-window"
-    return receipt["decision"]
+    # A signed rejection remains a rejection even if evidence files are missing.
+    if receipt["decision"] == "rejected":
+        return "rejected"
+    if documents is not None or evidence.startswith(_DOCUMENT_PREFIX):
+        if documents is None or cwe not in documents:
+            return "documents-required"
+        try:
+            expected = review_evidence(cwe, documents[cwe])
+        except ValueError:
+            return "invalid-documents"
+        if evidence != expected:
+            return "document-mismatch"
+    return "approved"
 
 
-def verify_suite(app_name, observations, *, release: bytes, as_of: int, reviews=None, trusted_keys=None):
+def verify_suite(app_name, observations, *, release: bytes, as_of: int,
+                 reviews=None, trusted_keys=None, review_documents=None):
     """Require every offline policy and four release-specific independent reviews.
 
     Supply keys from a separately maintained trust store, keyed by CWE. No
     trust is inferred from evidence. Omitted policies remain incomplete.
+    Passing review_documents (even an empty mapping) requires manifest-backed
+    approval for all four specialist reviews. Never supply a key from a review.
     """
     import hashlib
     from security_scanner.verification import control_catalog, verify_controls
@@ -114,13 +160,15 @@ def verify_suite(app_name, observations, *, release: bytes, as_of: int, reviews=
     reviews = {} if reviews is None else reviews
     trusted_keys = {} if trusted_keys is None else trusted_keys
     required = [f"CWE-{n}" for n in sorted(SPECIALIST)]
-    for entries in (reviews, trusted_keys):
+    for entries in (reviews, trusted_keys, {} if review_documents is None else review_documents):
         if type(entries) is not dict or set(entries).difference(required):
             raise ValueError("Supply specialist entries keyed by CWE")
     result = verify_controls(app_name, observations, required=[c["name"] for c in control_catalog()])
     result.release_sha256 = hashlib.sha256(release).hexdigest()
+    result.review_documents_required = review_documents is not None
     result.specialist_reviews = tuple(
-        (cwe, _review_status(cwe, reviews.get(cwe), trusted_keys.get(cwe), result.release_sha256, as_of))
+        (cwe, _review_status(cwe, reviews.get(cwe), trusted_keys.get(cwe),
+                             result.release_sha256, as_of, review_documents))
         for cwe in required
     )
     for cwe, state in result.specialist_reviews:

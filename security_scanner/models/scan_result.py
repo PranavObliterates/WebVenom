@@ -50,6 +50,7 @@ class ScanResult:
     control_results: tuple[ControlOutcome, ...] = ()
     specialist_reviews: tuple[tuple[str, str], ...] = ()
     release_sha256: str = ""
+    review_documents_required: bool = False
 
     @property
     def critical_count(self) -> int:

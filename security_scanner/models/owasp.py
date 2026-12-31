@@ -314,6 +314,17 @@ def cwe_coverage(result):
                          "specialist_review": reviews.get(f"CWE-{cwe}"),
                          "control_state": evidence.get(f"CWE-{cwe}", "not-run"),
                          "findings": counts.get(f"CWE-{cwe}", 0)})
+    by_id = {row["cwe"]: row for row in rows}
+    for row in rows:
+        task = tasks[row["cwe"]]
+        if task["scope"] == "reference-only":
+            row["related_checks"] = [
+                {field: by_id[ref][field] for field in ("cwe", "state", "control", "control_state")}
+                for ref in task["related_cwes"]
+            ]
+        elif task["scope"] == "manual":
+            row["document_roles"] = task["document_roles"]
+            row["documents_required"] = result.review_documents_required
     return rows
 
 

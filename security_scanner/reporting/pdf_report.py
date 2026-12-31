@@ -11,7 +11,7 @@ import xml.sax.saxutils
 from typing import Optional, Any, Dict
 
 from ..models.scan_result import ScanResult
-from ..verification.evidence import control_overview, evidence_lines
+from ..verification.evidence import control_overview, evidence_lines, review_lines
 from .privacy import redacted_result, redact_text
 from ..models.owasp import category_summary, category_for, finding_subtype, coverage_matrix, cwe_coverage_summary, cwe_coverage, classification_basis
 from ..models.finding import Severity
@@ -680,9 +680,9 @@ def save_pdf_report(
         for row in cwe_coverage_summary(result):
             story.append(rl["Paragraph"](_esc(f"{row['category']}: {row['candidate_detector']} candidate-covered / {row['listed']} listed; {row['unsupported']} unsupported"), s.body_sm))
         rows = cwe_coverage(result)
-        for scope, title in (("reference-only", "Reference only"), ("manual", "Independent review required")):
-            ids = [r["cwe"] for r in rows if r["scope"] == scope]
-            story.append(rl["Paragraph"](_esc(f"{title}: {', '.join(ids)}"), s.body_sm))
+        story.append(rl["Paragraph"]("Reference entries and specialist reviews", s.h2))
+        for line in review_lines(rows):
+            story.append(rl["Paragraph"](_esc(line), s.body_sm))
         for category in sorted({row["category"] for row in rows}):
             story.append(rl["Paragraph"](_esc(category), s.h3))
             for state in ("attempted", "attempted-incomplete", "skipped", "unsupported"):

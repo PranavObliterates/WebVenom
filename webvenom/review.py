@@ -48,6 +48,18 @@ def _load_reviews(path):
     return reviews
 
 
+def _load_documents(path):
+    if path is None:
+        return None
+    documents = _read(path)
+    for roles in documents.values():
+        if type(roles) is not dict:
+            raise ValueError("Expected an object of document roles")
+        for name, encoded in roles.items():
+            roles[name] = b64decode(encoded, validate=True)
+    return documents
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Compare offline receipts. No application scan or network access.")
     parser.add_argument("--catalog", action="store_true", help="Print the review plan and policy schemas as JSON.")
@@ -55,6 +67,8 @@ def main(argv=None):
     parser.add_argument("--observations", type=Path, help="JSON object keyed by policy name.")
     parser.add_argument("--reviews", type=Path, help="Signed review JSON keyed by CWE.")
     parser.add_argument("--trusted-keys", type=Path, help="Separate trusted JSON mapping CWE IDs to base64 public keys.")
+    parser.add_argument("--review-documents", type=Path,
+                        help="Require signed manifests and base64 documents by CWE and role.")
     for fmt in ("json", "html", "pdf", "sarif"):
         parser.add_argument("--" + fmt, type=Path, help="New output file (never overwrites).")
     args = parser.parse_args(argv)
@@ -70,6 +84,7 @@ def main(argv=None):
         result = verify_suite(
             "offline review", _read(args.observations), release=args.release.read_bytes(),
             reviews=_load_reviews(args.reviews), trusted_keys=keys, as_of=int(time.time()),
+            review_documents=_load_documents(args.review_documents),
         )
         if args.json:
             with args.json.open("x", encoding="utf-8") as out:

@@ -77,6 +77,21 @@ def control_summary(result):
     return summary
 
 
+def review_lines(rows):
+    """Use the same non-scoring review information in HTML and PDF."""
+    for row in rows:
+        if "related_checks" in row:
+            parts = []
+            for item in row["related_checks"]:
+                state = item["control_state"] if item["control"] else "unavailable"
+                parts.append(f"{item['cwe']} (policy {state}, scanner {item['state']})")
+            yield f"{row['cwe']} | reference only | related checks: " + ", ".join(parts)
+        elif "document_roles" in row:
+            roles = ", ".join(row["document_roles"])
+            state = row["specialist_review"] or "not requested"
+            yield f"{row['cwe']} | independent review: {state} | supporting records: {roles}"
+
+
 def evidence_lines(result):
     rows = control_evidence(result)
     complete = sum(row["state"] != "incomplete" for row in rows)
@@ -87,6 +102,8 @@ def evidence_lines(result):
     )
     if result.specialist_reviews:
         yield f"Reviewed release SHA-256: {result.release_sha256}"
+        yield ("Signed document manifests required." if result.review_documents_required
+               else "Signature review only. Supporting records were not checked separately.")
         for cwe, state in result.specialist_reviews:
             yield f"{cwe} | independent signed review | {state}"
     if "protection-events" in result.scan_modes:

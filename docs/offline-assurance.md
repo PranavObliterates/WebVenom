@@ -88,3 +88,48 @@ The four required approvals cover CWE-331 and CWE-342 for provider assurance, an
 | 703 | Expected and observed faults, completed recoveries and unexpected writes | Requires independent state checks after recovery |
 
 Never supply provider secrets or raw random values. The Java and C fixtures validate how test observations enter the policies. They do not qualify a real Struts deployment, Android package, .NET application or production native component.
+
+## Check supporting documents for each specialist review
+
+WebVenom can check that the exact supporting documents supplied locally match a signed manifest. This optional policy uses two distinct records per review. It cannot judge the contents, confirm the reviewer's independence, or establish that a component is safe. Keep the source records private. Supply review documents only. Never submit executable samples, private keys, seed material or passwords.
+
+| Review | Required record names in `review_documents` |
+|---|---|
+| CWE-331 | `platform-inventory`, `entropy-assurance-report` |
+| CWE-342 | `provider-version-record`, `state-management-review` |
+| CWE-506 | `build-provenance`, `independent-source-review` |
+| CWE-509 | `release-inventory`, `endpoint-review` |
+
+These are WebVenom's record names. Inspect `python -m webvenom.review --catalog` for the current list under `document_roles`.
+
+1. Have the reviewer inspect the release and records. Use the exact record bytes in a dictionary keyed by role. Call `review_evidence(cwe, documents)` to create the manifest. It includes the ID and the SHA-256 digest for each role.
+2. Use the manifest bytes as the receipt's `evidence`. Sign the message described above using the manifest digest as `evidence_sha256`. The release digest, decision and validity window are also bound to that signature.
+3. Supply the original records to the verifier. In Python pass `review_documents` to `verify_suite` as a dictionary keyed by the four CWE IDs, each value a dictionary of role names to raw bytes. On the CLI add `--review-documents records.json` to the full command above. Use standard base64 strings in place of raw bytes. JSON fields contain data, never paths. Use access-controlled local storage because base64 provides no confidentiality.
+
+For example, this prepares one manifest from records the reviewer already holds.
+
+```python
+from pathlib import Path
+from webvenom import review_evidence
+
+documents = {
+    "build-provenance": Path("provenance.json").read_bytes(),
+    "independent-source-review": Path("review.pdf").read_bytes(),
+}
+manifest = review_evidence("CWE-506", documents)
+```
+
+With the option enabled, all four approvals must match their records. A missing set, malformed roles or changed bytes produce `documents-required`, `invalid-documents` or `document-mismatch`. A signed rejection stays rejected. Manifest-backed approvals always require the actual records, even if the option is omitted. Earlier opaque signed approvals remain compatible only when the option is omitted. Require the option in your release process to exclude older approvals.
+
+### Reference entries
+
+The 2025 reports provide related check states for the following four entries. The links are navigation aids selected by WebVenom. They do not imply an exhaustive MITRE hierarchy, a pass or an additional finding.
+
+| Reference | Related WebVenom checks |
+|---|---|
+| [CWE-16](https://cwe.mitre.org/data/definitions/16.html) | Configuration examples 489 and 942 |
+| [CWE-320](https://cwe.mitre.org/data/definitions/320.html) | Key management and credential checks 322, 323, 324 and 798 |
+| [CWE-1035](https://cwe.mitre.org/data/definitions/1035.html) | Component support and advisories 1104 and 1395 |
+| [CWE-391](https://cwe.mitre.org/data/definitions/391.html) | Error handling checks 252, 248, 754 and 755 |
+
+JSON and SARIF include these links in each applicable 2025 catalogue row under `related_checks`. Specialist rows include `document_roles`, `documents_required` and `specialist_review`. Reports omit the signed evidence, document contents and document digests.

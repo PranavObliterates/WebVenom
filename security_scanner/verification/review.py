@@ -8,8 +8,22 @@ from ..models.owasp import category_label
 from ..models.owasp2025_cwes import CWE_GROUPS, CWE_MODES
 from .checks import CHECKS
 
-REFERENCE_ONLY = frozenset({16, 320, 391, 1035})
-SPECIALIST = frozenset({331, 342, 506, 509})
+# WebVenom review pointers, not a formal CWE hierarchy. No inherited credit.
+RELATED = {
+    16: (489, 942),
+    320: (322, 323, 324, 798),
+    1035: (1104, 1395),
+    391: (252, 248, 754, 755),
+}
+# Evidence requirements for the optional document check, defined by WebVenom.
+DOCUMENT_ROLES = {
+    331: ("platform-inventory", "entropy-assurance-report"),
+    342: ("provider-version-record", "state-management-review"),
+    506: ("build-provenance", "independent-source-review"),
+    509: ("release-inventory", "endpoint-review"),
+}
+REFERENCE_ONLY = frozenset(RELATED)
+SPECIALIST = frozenset(DOCUMENT_ROLES)
 
 # In a mixed deployment route these checks to the component's own reviewer.
 _OUTSIDE = {
@@ -305,6 +319,8 @@ def review_plan(category: str | None = None) -> list[dict]:
                     "category": category_label("2025", number),
                     "cwe": f"CWE-{cwe}",
                     "scope": scope,
+                    "related_cwes": [f"CWE-{n}" for n in RELATED.get(cwe, ())],
+                    "document_roles": list(DOCUMENT_ROLES.get(cwe, ())),
                     "companion_evidence": cwe in _OUTSIDE,
                     "scanner_modes": list(modes),
                     "control": check.key if check else None,

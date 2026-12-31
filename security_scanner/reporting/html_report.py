@@ -3,7 +3,7 @@ import html as _html_stdlib
 from datetime import datetime
 from typing import List, Optional
 from ..models.scan_result import ScanResult
-from ..verification.evidence import control_overview, evidence_lines
+from ..verification.evidence import control_overview, evidence_lines, review_lines
 from .privacy import redacted_result
 from ..models.owasp import category_summary, category_for, finding_subtype, coverage_matrix, cwe_coverage, cwe_coverage_summary, classification_basis
 
@@ -446,12 +446,15 @@ def _build_html_parts(result: ScanResult) -> List[str]:
             + "</ul></section>"
         )
     if result.owasp_edition == "2025":
+        rows = cwe_coverage(result)
         coverage_html += (
             '<section class="notice notice-info"><h2>Published CWE catalogue</h2>'
             '<p>Scanner counts exclude Python control tests. Unsupported means no scanner candidate. Manual review is still needed.</p><ul>'
             + "".join(f"<li>{esc(row['category'])}: {row['candidate_detector']} candidate-covered / {row['listed']} listed; {row['unsupported']} unsupported</li>" for row in cwe_coverage_summary(result))
+            + '</ul><h3>Reference entries and specialist reviews</h3><ul>'
+            + "".join(f"<li>{esc(line)}</li>" for line in review_lines(rows))
             + '</ul><details><summary>Individual CWE coverage states</summary><ul>'
-            + "".join(f"<li>{esc(row['cwe'])} — {esc(row['category'])}: {esc(row['state'])}; {row['findings']} finding(s) | {esc(row['scope'])} | policy {esc(row['control_state'])}</li>" for row in cwe_coverage(result))
+            + "".join(f"<li>{esc(row['cwe'])} — {esc(row['category'])}: {esc(row['state'])}; {row['findings']} finding(s) | {esc(row['scope'])} | policy {esc(row['control_state'])}</li>" for row in rows)
             + "</ul></details></section>"
         )
     mode_label = esc(", ".join(result.scan_modes) or "not recorded")
