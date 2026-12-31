@@ -1,6 +1,7 @@
 """Exercise the installed library with temporary files. Run with python -I."""
 
 import argparse
+import hashlib
 import json
 import os
 from importlib.metadata import distribution
@@ -32,6 +33,28 @@ def unique_fields(pairs):
     return dict(pairs)
 
 
+def verify_archive(source, archive):
+    if type(archive) is not dict:
+        raise ValueError("Invalid archive receipt")
+    hashes = archive.get("hashes", {})
+    if type(hashes) is not dict:
+        raise ValueError("Invalid archive digest inventory")
+    digest = hashlib.sha256()
+    with source.open("rb") as wheel:
+        for chunk in iter(lambda: wheel.read(1024 * 1024), b""):
+            digest.update(chunk)
+    expected = digest.hexdigest()
+    if (
+        "hashes" not in archive
+        and "hash" not in archive
+        or "hashes" in archive
+        and hashes.get("sha256") != expected
+        or "hash" in archive
+        and archive["hash"] != "sha256=" + expected
+    ):
+        raise ValueError("Missing or inconsistent wheel SHA-256 receipt")
+
+
 def verify_origin(project, dist, source):
     """Check the installer's local origin receipt against an independent input."""
     receipt = json.loads(
@@ -52,6 +75,9 @@ def verify_origin(project, dist, source):
         or "subdirectory" in receipt
     ):
         raise ValueError("Expected a non-editable local installation receipt")
+
+    if kind == "archive_info":
+        verify_archive(source, receipt[kind])
 
     # Windows installers differ on drive letter case and colon encoding.
     def source_path(url):

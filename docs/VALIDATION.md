@@ -186,3 +186,51 @@ Each unit credits one specified rule, source, CWE and status. Ambiguous labels n
 `tests/test_benchmark_v4.py` interprets only the pinned string expressions with an inert Unicode marker and examines real Django, Flask and FastAPI response objects. It checks encoding, JSON round trips, reassignment and local shadowing, without executing fixture source. This isolates response semantics. Middleware, browsers, client-side reinterpretation, templates and deployment overrides are outside the test.
 
 Each bounded dynamic case makes exactly one in-process GET to a synthetic route. The two targets concern an enforceable frame restriction or a versioned product banner. The designated partner policy and unversioned product need owner judgment. The category labels use the current 2025 catalogue, including A06 for CWE-693. The historical v2 oracle uses A02 for that target and is retained as recorded. Neither edition mapping changes what was observed.
+
+### Response media correction
+
+The [original measurement](../benchmarks/v4/first.json) remains unchanged. The [follow-up measurement](../benchmarks/v4/response.json) follows a change motivated by that measurement. Treat the entire cohort as development regression evidence.
+
+| Static outcome on v4 | At e65ca48 | After correction |
+|---|---:|---:|
+| True positives | 15 | 15 |
+| False positives | 6 | 0 |
+| True negatives | 9 | 15 |
+| False negatives | 0 | 0 |
+| Precision | 71.43% | 100% |
+| Recall | 100% | 100% |
+| Ambiguous hits, excluded | 6 | 6 |
+
+Only units 06, 07, 26, 27, 46 and 47 changed. The in-process results stayed at nine true positives, nine true negatives, no errors and six unscored hits. The follow-up static workers took 0.0852 and 0.0707 seconds, with peak RSS of 24,064 and 24,192 KiB. The in-process workers took 1.0559 and 0.7258 seconds, with peak RSS of 64,424 and 64,492 KiB. These short runs are descriptive.
+
+The change recognizes simple data expressions returned directly through explicitly imported Django, Flask, FastAPI and Starlette plain-text or JSON responses. It checks the precise expression identity and preserves candidates for unresolved imports, conflicting bindings, dynamic media types, header overrides and indirect wrappers. The analysis cannot infer the effects of middleware, custom providers, later client-side rendering or deployment configuration. A response-type decision applies only to this construction rule.
+
+### Candidate emission evidence
+
+Run from a development checkout with the test dependencies installed.
+
+```sh
+python -m pytest -q -p scripts.candidate_evidence --candidate-evidence=candidates.json \
+  --ignore=tests/test_sast_perf.py --ignore=tests/test_dast_perf.py
+python -m scripts.reconcile_catalog > catalogue.json
+```
+
+[The contracts](../tests/candidate_contracts.json) link each of the 54 candidate IDs to one designated test, its originating Python module and an exported rule identifier. For legacy findings without a rule ID the exported family name is used. The opt-in pytest observer temporarily wraps finding construction only in named cases and restores the constructor afterwards. It records the number of passing test invocations that constructed each expected triple. It excludes failed and skipped invocations. A missing contract observation fails the gate even if the selected test process would otherwise pass. Use a single pytest process. The published record omits parameter values, code and request data.
+
+This is evidence of execution within an existing synthetic regression test. A candidate may still be filtered before final reporting. One observed path does not establish complete rule coverage, negative-case behavior or real-world accuracy. Use the separate report tests and labelled benchmarks for those distinct questions.
+
+### External holdout protocol
+
+An independent custodian prepares new authorized synthetic inputs and declares the unit, expected rule, source, status, scoring criteria and exact revision before the trial. Keep this protocol record separate from the two private files below. The scorer consumes anonymous decisions only. No source, server URL or application data is required.
+
+1. Derive a lowercase unit digest from the UTF-8 bytes of Python `json.dumps([kind, content], sort_keys=True)`, using SHA-256, as in v1–v4. Use `py` or `http` as the kind. Use one target per distinct input. The custodian records the expected decisions in a UTF-8 JSON object with exactly `salt` and `units`. The salt is a fresh random 32-byte value in lowercase hex. The units map each digest to `[mode, framework, label]`. Modes are `SAST` or `DAST`. Frameworks are `Django`, `Flask` or `FastAPI`. Labels are `positive`, `negative` or `ambiguous`.
+2. The custodian retains the key and publishes the SHA-256 of its exact file bytes in a separately controlled, dated record. A second operator receives the inputs and scoring criteria without the salt or labels. Record the package source SHA-256 using `scripts.benchmark_v4.identity()["source_sha256"]`.
+3. The operator collects two independent observations. Preserve raw records and any errors separately. The observations file has exactly `labels_sha256`, `revision` (the package source SHA-256) and `runs`. Each of the two objects in the runs array maps every unit digest to a Boolean hit or miss. Use JSON null for an unsuccessful observation. Commit the observations file digest to independent custody before revealing the labels.
+4. Compare both file digests and the revision with those custody records. Run the scorer with the original commitments. Preserve failed measurements and do not reuse a revealed cohort as unseen data.
+
+```sh
+python -m scripts.score_holdout labels.json observations.json \
+  --labels-sha256 "$LABELS_SHA256" --observations-sha256 "$OBSERVATIONS_SHA256"
+```
+
+The scorer rejects duplicate keys, unmatched inventories, mismatched commitments and known public fixture digests. Missing, malformed or inconsistent observations cannot receive a passing score. Results separate the two modes and exclude ambiguous cases from ratios. File checks alone cannot prove the chronology, author independence, original fixture identity, sample diversity or truth of the recorded decisions. No external score has been established.

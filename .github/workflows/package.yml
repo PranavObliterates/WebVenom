@@ -21,17 +21,36 @@ jobs:
           python -m venv /tmp/runtime
           /tmp/runtime/bin/pip install dist/*.whl
           /tmp/runtime/bin/pip check
+          /tmp/runtime/bin/python -I scripts/verify_installed_controls.py --wheel dist/*.whl
           /tmp/runtime/bin/python -m pip inspect > runtime.json
           python -m pip install cyclonedx-bom
           cyclonedx-py environment /tmp/runtime/bin/python -o dist/runtime.cdx.json
           mv runtime.json dist/
           sha256sum dist/* > SHA256SUMS
+          /tmp/runtime/bin/python -m scripts.verify_release_bundle .
       - uses: actions/attest-build-provenance@v2
+        id: provenance
         with:
-          subject-path: dist/*
+          subject-path: |
+            dist/*
+            SHA256SUMS
+      - name: Verify each signed subject against the triggering revision
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUNDLE: ${{ steps.provenance.outputs.bundle-path }}
+        run: |
+          set -euo pipefail
+          cp "$BUNDLE" provenance.jsonl
+          for subject in dist/* SHA256SUMS; do
+            gh attestation verify "$subject" --bundle provenance.jsonl \
+              --repo "$GITHUB_REPOSITORY" --source-digest "$GITHUB_SHA" \
+              --source-ref refs/heads/main --deny-self-hosted-runners \
+              --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/package.yml"
+          done
       - uses: actions/upload-artifact@v4
         with:
           name: webvenom-${{ github.sha }}
           path: |
             dist/
             SHA256SUMS
+            provenance.jsonl

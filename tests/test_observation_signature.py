@@ -253,3 +253,46 @@ def test_missing_signing_backend_blocks_publication(tmp_path, capsys):
         )
     assert not target.exists()
     assert "signing extra" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "decision,expected", [("approved", "runner-key-reused"), ("rejected", "rejected")]
+)
+def test_runner_cannot_approve_its_own_review(bundle, decision, expected, tmp_path):
+    from webvenom import (
+        generate_json_report,
+        generate_html_report,
+        generate_sarif_report,
+        save_pdf_report,
+    )
+
+    runner = Ed25519PrivateKey.generate()
+    bundle["observation_key"] = runner.public_key().public_bytes_raw()
+    receipt = bundle["observation_receipt"]
+    receipt["signature"] = runner.sign(
+        observation_message(
+            release=bundle["release"],
+            observations=bundle["observations"],
+            issued_at=receipt["issued_at"],
+            expires_at=receipt["expires_at"],
+        )
+    )
+    cwe = "CWE-506"
+    bundle["trusted_keys"][cwe] = bundle["observation_key"]
+    bundle["reviews"][cwe] = signed_review(runner, cwe, decision)
+    result = verify_suite("local", **bundle)
+    assert result.observation_signature == "verified"
+    assert dict(result.specialist_reviews)[cwe] == expected
+    assert result.incomplete and not result.findings
+    assert sum(state == "approved" for _, state in result.specialist_reviews) == 3
+    assert (
+        json.loads(generate_json_report(result))["specialist_reviews"][cwe] == expected
+    )
+    assert (
+        generate_sarif_report(result)["runs"][0]["properties"]["specialistReviews"][cwe]
+        == expected
+    )
+    assert expected in generate_html_report(result)
+    path = tmp_path / "report.pdf"
+    save_pdf_report(result, str(path), offline=True)
+    assert expected in " ".join(page.extract_text() for page in PdfReader(path).pages)

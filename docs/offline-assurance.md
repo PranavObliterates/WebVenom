@@ -188,3 +188,35 @@ The Python helpers only translate observations. They never load an application o
 | CWE-509 | Compare the release inventory with the endpoint team's independent records for each approved installation environment. Obtain a disposition for each unexplained artifact and record gaps in endpoint visibility. |
 
 The review CLI checks all destinations and renders all requested reports before creating the first file. Use new output paths. Exclusive creation prevents overwrites. A later disk failure or concurrent writer can still leave a partial set of files, so verify the exit code and the expected output inventory.
+
+### Separating signers
+
+When the test observations have a verified signature, the same public key cannot approve a specialist review. Such an approval produces `runner-key-reused` and makes the assessment incomplete. A signed rejection remains a rejection. Pin the reviewer keys through a channel separate from the test runner and the supplied documents. Require signed observations and review manifests for a release decision. Distinct public keys alone cannot establish that the reviewers are independent people or competent to assess the evidence.
+
+## Checking a release bundle
+
+The manually dispatched packaging workflow checks a fresh wheel installation against the checkout. It requires the local wheel to match the SHA-256 recorded by the installer. When both the legacy and current digest fields are present, both must agree. Installing a project directory continues to use directory-origin and Python source comparisons.
+
+From a trusted checkout with dependencies installed, this command compares the downloaded files offline without running code from the bundle.
+
+```sh
+python -m scripts.verify_release_bundle /path/to/unpacked-artifact
+```
+
+The root must contain `SHA256SUMS` and `dist/`. The latter must contain exactly the wheel, source distribution, `runtime.json` and `runtime.cdx.json`. The verifier checks each recorded checksum, reconciles package names and exact versions in pip and CycloneDX, and compares the wheel with the installer's archive receipt. This verifies the stated inventory. It cannot independently authenticate a publisher, validate file contents beyond those comparisons or identify omitted software outside that Python environment.
+
+The manual workflow also signs the manifest and distribution files and checks every subject before uploading the evidence with `provenance.jsonl`. For a release, obtain the expected full commit from a separately trusted record. Use a [GitHub CLI supporting artifact verification](https://cli.github.com/manual/gh_attestation_verify) and run the following in the extracted artifact directory. This step may need network access for trust material. Use the intended repository and workflow identity even if the archive suggests different values.
+
+```sh
+set -eu
+: "${EXPECTED_COMMIT:?Set the independently approved full commit}"
+repo=PranavObliterates/WebVenom
+for subject in dist/* SHA256SUMS; do
+  gh attestation verify "$subject" --bundle provenance.jsonl \
+    --repo "$repo" --source-digest "$EXPECTED_COMMIT" \
+    --source-ref refs/heads/main --deny-self-hosted-runners \
+    --signer-workflow "$repo/.github/workflows/package.yml"
+done
+```
+
+Require successful verification of every subject. Record the run ID, revision, bundle digest and outcomes with the review decision. Missing provenance, untrusted credentials or an unsupported verifier leave provenance unconfirmed. The normal push CI run does not dispatch this packaging workflow.

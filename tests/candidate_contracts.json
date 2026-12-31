@@ -1,0 +1,272 @@
+{
+  "CWE-5": {
+    "test": "tests/test_a02_misconfiguration_expansion.py::test_a02_positive",
+    "rule": "WV-A02-J2EE-TRANSPORT-001",
+    "origin": "security_scanner.analyzers.a02_misconfiguration"
+  },
+  "CWE-11": {
+    "test": "tests/test_a02_misconfiguration_expansion.py::test_a02_positive",
+    "rule": "WV-A02-ASPNET-DEBUG-001",
+    "origin": "security_scanner.analyzers.a02_misconfiguration"
+  },
+  "CWE-13": {
+    "test": "tests/test_a02_misconfiguration_expansion.py::test_a02_positive",
+    "rule": "WV-A02-ASPNET-PASSWORD-001",
+    "origin": "security_scanner.analyzers.a02_misconfiguration"
+  },
+  "CWE-15": {
+    "test": "tests/test_a02_misconfiguration_expansion.py::test_a02_positive",
+    "rule": "WV-A02-EXTCONFIG-001",
+    "origin": "security_scanner.analyzers.a02_misconfiguration"
+  },
+  "CWE-22": {
+    "test": "tests/test_new_owasp.py::test_path_traversal_detected",
+    "rule": "PATH_TRAVERSAL",
+    "origin": "security_scanner.analyzers.a01_path_traversal"
+  },
+  "CWE-23": {
+    "test": "tests/test_a01_second_batch.py::test_specific_path_guard_positive",
+    "rule": "WV-A01-RELATIVE-001",
+    "origin": "security_scanner.analyzers.a01_path_traversal"
+  },
+  "CWE-36": {
+    "test": "tests/test_a01_second_batch.py::test_specific_path_guard_positive",
+    "rule": "WV-A01-ABSOLUTE-001",
+    "origin": "security_scanner.analyzers.a01_path_traversal"
+  },
+  "CWE-59": {
+    "test": "tests/test_a01_second_batch.py::test_positive_negative_ambiguity",
+    "rule": "WV-A01-TARLINK-001",
+    "origin": "security_scanner.analyzers.a01_access_control"
+  },
+  "CWE-78": {
+    "test": "tests/test_new_owasp.py::test_command_injection_detected",
+    "rule": "COMMAND_INJECTION",
+    "origin": "security_scanner.analyzers.a03_command_injection"
+  },
+  "CWE-79": {
+    "test": "tests/test_html_context.py::test_same_context_across_construction_styles",
+    "rule": "WV-XSS-HTML-CONSTRUCTION",
+    "origin": "security_scanner.analyzers.a03_cross_site_scripting"
+  },
+  "CWE-89": {
+    "test": "tests/test_new_owasp.py::test_sqli_binop_call_detected",
+    "rule": "WV-SQL-CONSTRUCTION",
+    "origin": "security_scanner.analyzers.a03_sql_injection"
+  },
+  "CWE-200": {
+    "test": "tests/test_remote_dast.py::test_remote_crawler_discovers_pages_and_forms",
+    "rule": "PYSEC-DAST-004",
+    "origin": "security_scanner.dynamic.response_analyzer"
+  },
+  "CWE-201": {
+    "test": "tests/test_a01_second_batch.py::test_explicit_secret_exposure_positive",
+    "rule": "WV-A01-RESPSECRET-001",
+    "origin": "security_scanner.analyzers.a01_access_control"
+  },
+  "CWE-209": {
+    "test": "tests/test_dast.py::TestDASTIntegration::test_dast_findings_are_marked_dast",
+    "rule": "PYSEC-DAST-002",
+    "origin": "security_scanner.dynamic.payload_tester"
+  },
+  "CWE-219": {
+    "test": "tests/test_a01_access_control_expansion.py::test_rule_pair",
+    "rule": "WV-A01-WEBROOT-001",
+    "origin": "security_scanner.analyzers.a01_access_control"
+  },
+  "CWE-260": {
+    "test": "tests/test_a02_misconfiguration_expansion.py::test_a02_positive",
+    "rule": "WV-A02-INIPASSWORD-001",
+    "origin": "security_scanner.analyzers.a02_misconfiguration"
+  },
+  "CWE-276": {
+    "test": "tests/test_a01_second_batch.py::test_default_permissions_positive",
+    "rule": "WV-A01-DEFAULTPERM-001",
+    "origin": "security_scanner.analyzers.a01_access_control"
+  },
+  "CWE-295": {
+    "test": "tests/test_extended_owasp_controls.py::test_rule_pairs",
+    "rule": "WV-TLS-001",
+    "origin": "security_scanner.analyzers.explicit_security_controls"
+  },
+  "CWE-315": {
+    "test": "tests/test_a02_misconfiguration_expansion.py::test_a02_positive",
+    "rule": "WV-A02-COOKIEVALUE-001",
+    "origin": "security_scanner.analyzers.a02_misconfiguration"
+  },
+  "CWE-327": {
+    "test": "tests/test_extended_owasp_controls.py::test_rule_pairs",
+    "rule": "WV-CRYPTO-ECB-001",
+    "origin": "security_scanner.analyzers.explicit_security_controls"
+  },
+  "CWE-338": {
+    "test": "tests/test_extended_owasp_controls.py::test_rule_pairs",
+    "rule": "WV-CRYPTO-PRNG-001",
+    "origin": "security_scanner.analyzers.explicit_security_controls"
+  },
+  "CWE-347": {
+    "test": "tests/test_new_owasp.py::test_jwt_reports_both_verify_false_and_hardcoded_secret_and_ignores_codecs",
+    "rule": "JWT_VULNERABILITY",
+    "origin": "security_scanner.analyzers.a07_broken_authentication"
+  },
+  "CWE-352": {
+    "test": "tests/test_config.py::TestConfigChecks::test_detects_missing_csrf",
+    "rule": "CSRF_MISSING",
+    "origin": "security_scanner.analyzers.a05_security_misconfiguration"
+  },
+  "CWE-377": {
+    "test": "tests/test_a01_access_control_expansion.py::test_rule_pair",
+    "rule": "WV-A01-TEMP-001",
+    "origin": "security_scanner.analyzers.a01_access_control"
+  },
+  "CWE-379": {
+    "test": "tests/test_a01_second_batch.py::test_insecure_temp_directory_positive",
+    "rule": "WV-A01-TEMPDIR-001",
+    "origin": "security_scanner.analyzers.a01_access_control"
+  },
+  "CWE-390": {
+    "test": "tests/test_extended_owasp_controls.py::test_rule_pairs",
+    "rule": "WV-EXC-002",
+    "origin": "security_scanner.analyzers.exceptional_conditions"
+  },
+  "CWE-489": {
+    "test": "tests/test_config.py::TestConfigChecks::test_detects_debug_mode",
+    "rule": "DEBUG_MODE",
+    "origin": "security_scanner.analyzers.a05_security_misconfiguration"
+  },
+  "CWE-497": {
+    "test": "tests/test_a01_second_batch.py::test_final_a01_positive",
+    "rule": "WV-A01-SYSTEMINFO-001",
+    "origin": "security_scanner.analyzers.a01_access_control"
+  },
+  "CWE-502": {
+    "test": "tests/test_extended_owasp_controls.py::test_rule_pairs",
+    "rule": "WV-DESER-EXT-001",
+    "origin": "security_scanner.analyzers.explicit_security_controls"
+  },
+  "CWE-526": {
+    "test": "tests/test_a02_misconfiguration_expansion.py::test_a02_positive",
+    "rule": "WV-A02-ENVSTORE-001",
+    "origin": "security_scanner.analyzers.a02_misconfiguration"
+  },
+  "CWE-532": {
+    "test": "tests/test_extended_owasp_controls.py::test_rule_pairs",
+    "rule": "WV-LOG-SECRET-001",
+    "origin": "security_scanner.analyzers.explicit_security_controls"
+  },
+  "CWE-538": {
+    "test": "tests/test_a01_second_batch.py::test_explicit_secret_exposure_positive",
+    "rule": "WV-A01-PUBLICSECRET-001",
+    "origin": "security_scanner.analyzers.a01_access_control"
+  },
+  "CWE-548": {
+    "test": "tests/test_a01_access_control_expansion.py::test_rule_pair",
+    "rule": "WV-A01-LISTING-001",
+    "origin": "security_scanner.analyzers.a01_access_control"
+  },
+  "CWE-552": {
+    "test": "tests/test_a01_second_batch.py::test_positive_negative_ambiguity",
+    "rule": "WV-A01-SENDPRIVATE-001",
+    "origin": "security_scanner.analyzers.a01_access_control"
+  },
+  "CWE-601": {
+    "test": "tests/test_new_owasp.py::test_open_redirect_detected",
+    "rule": "OPEN_REDIRECT",
+    "origin": "security_scanner.analyzers.a01_open_redirect"
+  },
+  "CWE-611": {
+    "test": "tests/test_extended_owasp_controls.py::test_rule_pairs",
+    "rule": "WV-XML-001",
+    "origin": "security_scanner.analyzers.explicit_security_controls"
+  },
+  "CWE-613": {
+    "test": "tests/test_extended_owasp_controls.py::test_rule_pairs",
+    "rule": "WV-JWT-EXP-001",
+    "origin": "security_scanner.analyzers.explicit_security_controls"
+  },
+  "CWE-614": {
+    "test": "tests/test_dast.py::TestDASTIntegration::test_django_response_cookie_extraction_preserves_all_cookie_checks",
+    "rule": "WV-COOKIE-SECURE",
+    "origin": "security_scanner.dynamic.response_analyzer"
+  },
+  "CWE-615": {
+    "test": "tests/test_a01_second_batch.py::test_positive_negative_ambiguity",
+    "rule": "WV-A01-COMMENT-001",
+    "origin": "security_scanner.analyzers.a01_access_control"
+  },
+  "CWE-636": {
+    "test": "tests/test_owasp2025_reporting.py::test_new_exceptional_rule",
+    "rule": "WV-EXC-001",
+    "origin": "security_scanner.analyzers.exceptional_conditions"
+  },
+  "CWE-693": {
+    "test": "tests/test_dast.py::TestResponseAnalyzer::test_check_security_headers_missing",
+    "rule": "WV-HEADER-CONTENT-SECURITY-POLICY",
+    "origin": "security_scanner.dynamic.response_analyzer"
+  },
+  "CWE-732": {
+    "test": "tests/test_a01_access_control_expansion.py::test_rule_pair",
+    "rule": "WV-A01-PERM-001",
+    "origin": "security_scanner.analyzers.a01_access_control"
+  },
+  "CWE-749": {
+    "test": "tests/test_a01_second_batch.py::test_final_a01_positive",
+    "rule": "WV-A01-RPCMETHOD-001",
+    "origin": "security_scanner.analyzers.a01_access_control"
+  },
+  "CWE-778": {
+    "test": "tests/test_security_correctness.py::test_a04_a09_positive_and_negative_controls",
+    "rule": "WV-A09-001",
+    "origin": "security_scanner.analyzers.design_logging"
+  },
+  "CWE-798": {
+    "test": "tests/test_new_owasp.py::test_jwt_reports_both_verify_false_and_hardcoded_secret_and_ignores_codecs",
+    "rule": "HARDCODED_SECRET",
+    "origin": "security_scanner.analyzers.a07_broken_authentication"
+  },
+  "CWE-799": {
+    "test": "tests/test_security_correctness.py::test_a04_a09_positive_and_negative_controls",
+    "rule": "WV-A04-001",
+    "origin": "security_scanner.analyzers.design_logging"
+  },
+  "CWE-862": {
+    "test": "tests/test_identity_qualification.py::test_identity_and_protected_markers",
+    "rule": "PYSEC-AUTHZ-001",
+    "origin": "security_scanner.dynamic.remote"
+  },
+  "CWE-918": {
+    "test": "tests/test_new_owasp.py::test_ssrf_detected",
+    "rule": "SSRF",
+    "origin": "security_scanner.analyzers.a10_server_side_request_forgery"
+  },
+  "CWE-922": {
+    "test": "tests/test_a01_second_batch.py::test_final_a01_positive",
+    "rule": "WV-A01-STORAGESECRET-001",
+    "origin": "security_scanner.analyzers.a01_access_control"
+  },
+  "CWE-942": {
+    "test": "tests/test_config.py::TestConfigChecks::test_fastapi_config_handles_none_origins_and_wildcard_regex",
+    "rule": "CORS_MISCONFIGURATION",
+    "origin": "security_scanner.analyzers.a05_security_misconfiguration"
+  },
+  "CWE-1004": {
+    "test": "tests/test_dast.py::TestDASTIntegration::test_django_response_cookie_extraction_preserves_all_cookie_checks",
+    "rule": "WV-COOKIE-HTTPONLY",
+    "origin": "security_scanner.dynamic.response_analyzer"
+  },
+  "CWE-1275": {
+    "test": "tests/test_dast.py::TestDASTIntegration::test_django_response_cookie_extraction_preserves_all_cookie_checks",
+    "rule": "WV-COOKIE-SAMESITE",
+    "origin": "security_scanner.dynamic.response_analyzer"
+  },
+  "CWE-1357": {
+    "test": "tests/test_extended_owasp_controls.py::test_dependency_transport_option",
+    "rule": "WV-SUPPLY-INDEX-001",
+    "origin": "security_scanner.analyzers.a06_vulnerable_components"
+  },
+  "CWE-1395": {
+    "test": "tests/test_dependencies.py::test_osv_query_reports_advisory_for_pinned_package",
+    "rule": "PYSEC-OSV-OSV-TEST-1",
+    "origin": "security_scanner.analyzers.a06_vulnerable_components"
+  }
+}

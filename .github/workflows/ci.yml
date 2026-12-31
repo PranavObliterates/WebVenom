@@ -128,7 +128,7 @@ jobs:
       - run: python -m pip install -c requirements-ci.txt -e ".[dev]"
       - name: Measure non-performance tests and check both coverage ratios
         run: |
-          python -m coverage run --branch --source=security_scanner,webvenom -m pytest -q --ignore=tests/test_sast_perf.py --ignore=tests/test_dast_perf.py
+          python -m coverage run --branch --source=security_scanner,webvenom -m pytest -q -p scripts.candidate_evidence --candidate-evidence=candidates.json --ignore=tests/test_sast_perf.py --ignore=tests/test_dast_perf.py
           python -m coverage json -o coverage.json
           python -m scripts.coverage_gate coverage.json
       - name: Repeat offline observations
@@ -157,3 +157,4 @@ jobs:
             observations-v3.json
             observations-v4.json
             catalogue.json
+            candidates.json

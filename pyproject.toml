@@ -63,6 +63,7 @@ dev = [
     "django>=4.2",
     "fastapi>=0.100",
     "httpx>=0.24",
+    "httpx2>=2,<3",
     "ruff>=0.4",
 ]
 

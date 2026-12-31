@@ -335,3 +335,28 @@ Verification covered 1,203 of 1,203 statements and 504 of 504 branches. Seven No
 Two wheel builds with the same toolchain and `SOURCE_DATE_EPOCH=1798675200` matched byte for byte. The clean target installation matched all 71 Python files and its local wheel origin. This checks one environment only. The separate manual packaging workflow remains responsible for the runtime SBOM, checksums and provenance attestation. No release was dispatched.
 
 Next, obtain independently authored, sealed framework response cases. Define how to treat media types, middleware overrides and unresolved wrappers before observation. Keep v4 available as regression evidence and report mismatches before changing any classification policy.
+
+## 31 December 2026 — Media types, executable test links and release checks
+
+Base [e65ca48](https://github.com/PranavObliterates/WebVenom/commit/e65ca48825c308a828e1715abeb260f0f1b04380) passed all ten jobs in [CI 52938701604](https://github.com/PranavObliterates/WebVenom/actions/runs/52938701604). The evidence below comes from the new local checkout. See the successor's push run for its own platform results.
+
+### What changed
+
+- **Response classification.** The [unchanged v4 cohort](VALIDATION.md#response-media-correction) moved from 15 TP, 6 FP, 9 TN and 0 FN to 15 TP, 0 FP, 15 TN and 0 FN. All six changes were plain-text or JSON responses. The same 18 header cases remained correct. All twelve ambiguous observations remained outside the ratios. The first 50 new development cases produced 32 failures and 18 passes before correction. The final 54 media-type cases passed. The original v4 labels, fixtures and first observation remain intact.
+- **Test evidence.** The [candidate contracts](../tests/candidate_contracts.json) cover all 54 scanner identifiers across the ten categories. The baseline trace informed the contract selection. All 73 selected invocations across 28 named tests passed in a separate local run. The CI observer requires the expected CWE, exported rule and originating module within a passing named test. It excludes synthetic findings made by test code and control policy comparisons. Counts measure observed construction, without claiming final report accuracy or full subtype coverage.
+- **Evidence quality.** The same signing key previously signed both a test receipt and a specialist approval successfully in a local reproduction. The reviewer now receives `runner-key-reused` when the verified runner attempts to approve its own evidence. The result stays incomplete. A signed rejection remains a rejection. JSON, SARIF, PDF and HTML preserve this distinction.
+- **Installation and release.** The original installation check accepted a mismatched archive digest at the expected path. The new check compares the wheel bytes with both digest fields when supplied. The [bundle verifier](offline-assurance.md#checking-a-release-bundle) checks all four distribution files, their manifest, installed package versions, the wheel receipt and CycloneDX components. The manual packaging workflow now verifies its signed subjects against the expected repository, workflow, branch and commit before upload. It was not dispatched during this change.
+- **Dependencies.** The developer extra now declares the HTTPX2 client used by Starlette. The Python 3.10 resolution check selected HTTPX2 2.14.0 and FastAPI 0.162.5. That FastAPI version still imports the legacy OpenTelemetry logging module. Retain the upstream warning without downgrading telemetry or suppressing warnings.
+
+### Boundaries
+
+The [holdout scorer](VALIDATION.md#external-holdout-protocol) verifies two separately committed files, refuses exact public fixture reuse and withholds ratios when observations disagree. Its protocol tests use artificial counters. They supply no independent validation score. The next assignment is a separately authored synthetic cohort with an external custodian and a predeclared scoring protocol. Independent specialist decisions and authenticated evidence for an actual release still require the corresponding reviewers and release process.
+
+The catalogue remains at 249 entries, with 54 candidate IDs, 196 policies, nine overlaps, four specialist entries and four reference-only entries. All 784 policy trials reconciled. The v1–v3 regression outcomes did not change.
+
+### Local checks on CPython 3.12.16
+
+- Full suite increased from 1,264 to 1,377 passing tests with 12 passing subtests and six optional skips in both runs. The five browser tests and PHP check require their respective runtimes. The 1,357 non-performance tests passed under coverage.
+- Both coverage gates passed with 6,627 of 7,522 statements and 3,053 of 3,752 branches. The verification package retained 1,203 of 1,203 statements and 504 of 504 branches.
+- The full emission check passed for 54 identifiers. A separate run deliberately selecting just 12 passing invocations of one test exited with failure and reported 53 missing IDs. Seven dashboard tests, static checks and all three framework smoke scripts passed.
+- Two local wheel builds with a fixed build timestamp matched byte for byte. All 71 installed Python files matched the checkout. The bundle checks reconciled 17 installed components and four release files. The manual attestation commands have not been exercised against a new signed release.

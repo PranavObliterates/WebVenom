@@ -138,11 +138,109 @@ def _format_parts(node, fmt):
         yield node.args[int(field)] if field.isdecimal() else keywords.get(field)
 
 
+_JSON = {
+    "flask.jsonify",
+    "django.http.JsonResponse",
+    "fastapi.responses.JSONResponse",
+    "starlette.responses.JSONResponse",
+}
+_PLAIN = {
+    "fastapi.responses.PlainTextResponse",
+    "starlette.responses.PlainTextResponse",
+}
+_GENERIC = {
+    "flask.Response": {"content_type", "mimetype"},
+    "django.http.HttpResponse": {"content_type"},
+}
+
+
+def _response_values(parsed, call, constructor):
+    """Return only the expressions sent directly as non-HTML response data."""
+    args = call.args
+    keywords = call.keywords
+    if any(isinstance(a, ast.Starred) for a in args) or any(
+        not k.arg for k in keywords
+    ):
+        return ()
+    if constructor == "flask.jsonify" and keywords and not args:
+        return tuple(k.value for k in keywords)
+    if len(args) != 1:
+        return ()
+    body = args[0]
+    if constructor in _GENERIC and len(keywords) == 1:
+        (media,) = keywords
+        if media.arg not in _GENERIC[constructor] or not isinstance(
+            media.value, ast.Constant
+        ):
+            return ()
+        mime = media.value.value
+        if isinstance(mime, str) and re.fullmatch(
+            r"(?:application/json|text/plain)(?:; *charset=utf-8)?",
+            mime,
+            re.I | re.ASCII,
+        ):
+            return (body,)
+    if keywords:
+        return ()
+    if constructor in _PLAIN:
+        return (body,)
+    if constructor in _JSON:
+        if isinstance(body, ast.Dict):
+            return body.values
+        if isinstance(body, (ast.List, ast.Tuple)):
+            return body.elts
+        if (
+            isinstance(body, ast.Call)
+            and isinstance(body.func, ast.Name)
+            and body.func.id == "dict"
+            and not body.args
+            and "dict" not in parsed.shadowed_sanitizers
+            and "dict" not in parsed.sanitizer_aliases
+            and all(k.arg for k in body.keywords)
+        ):
+            return tuple(k.value for k in body.keywords)
+        return (body,)
+    return ()
+
+
+def _non_html_returns(parsed):
+    """Require an earlier explicit module import and a direct response return.
+
+    Keep exact AST identities, never a line number or variable-wide exemption.
+    Don't descend through unknown calls, wrappers or serializers.
+    """
+    shadowed = parsed.shadowed_sanitizers
+    if "*" in shadowed:
+        return set()
+    imports = {}
+    values = set()
+    for stmt in parsed.tree.body:
+        if isinstance(stmt, ast.ImportFrom) and not stmt.level:
+            for alias in stmt.names:
+                name = alias.asname or alias.name
+                target = f"{stmt.module}.{alias.name}"
+                if name not in shadowed and (
+                    target in _JSON or target in _PLAIN or target in _GENERIC
+                ):
+                    imports[name] = target
+        elif imports and isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            for item in stmt.body:
+                if not isinstance(item, ast.Return) or not isinstance(
+                    item.value, ast.Call
+                ):
+                    continue
+                call = item.value
+                if isinstance(call.func, ast.Name) and call.func.id in imports:
+                    values.update(_response_values(parsed, call, imports[call.func.id]))
+    return values
+
+
 class HtmlEscapes:
     """Follow plain local assignments, with separate text and attribute evidence."""
 
     def __init__(self, parsed):
         self.parsed = parsed
+        self.non_html = _non_html_returns(parsed)
         self.scope = set(parsed.tree.body)
         self.stack = []
         self.imported = set()
@@ -236,6 +334,8 @@ class HtmlEscapes:
 
     def covers(self, node, fmt=None):
         """A partial proof is insufficient even when the first hole was escaped."""
+        if node in self.non_html:
+            return True
         parts = []
         try:
             for piece in _concat(node) if fmt is None else _format_parts(node, fmt):

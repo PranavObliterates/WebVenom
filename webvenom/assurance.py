@@ -102,7 +102,7 @@ def review_evidence(cwe, documents):
     ).encode("ascii")
 
 
-def _review_status(cwe, receipt, key, release_sha256, as_of, documents):
+def _review_status(cwe, receipt, key, release_sha256, as_of, documents, runner_key):
     import hashlib
 
     if receipt is None:
@@ -141,6 +141,8 @@ def _review_status(cwe, receipt, key, release_sha256, as_of, documents):
             return "invalid-documents"
         if evidence != expected:
             return "document-mismatch"
+    if key == runner_key:
+        return "runner-key-reused"
     return "approved"
 
 
@@ -156,6 +158,7 @@ def verify_suite(app_name, observations, *, release: bytes, as_of: int,
     approval for all four specialist reviews. Never supply a key from a review.
     Require signed observations to reject a missing test-runner receipt.
     Either signing argument also enables verification without a fallback.
+    A verified runner key cannot independently approve the same release.
     """
     import hashlib
     from .attestation import check_observations
@@ -184,7 +187,8 @@ def verify_suite(app_name, observations, *, release: bytes, as_of: int,
     result.review_documents_required = review_documents is not None
     result.specialist_reviews = tuple(
         (cwe, _review_status(cwe, reviews.get(cwe), trusted_keys.get(cwe),
-                             result.release_sha256, as_of, review_documents))
+                             result.release_sha256, as_of, review_documents,
+                             observation_key if status == "verified" else None))
         for cwe in required
     )
     for cwe, state in result.specialist_reviews:

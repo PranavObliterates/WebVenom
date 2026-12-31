@@ -13,8 +13,8 @@ from scripts import benchmark_v4 as suite
 from webvenom import review_plan
 
 
-def archived():
-    return json.loads((suite.ROOT / "first.json").read_text(encoding="utf-8"))
+def archived(name="first"):
+    return json.loads((suite.ROOT / (name + ".json")).read_text(encoding="utf-8"))
 
 
 def test_disjoint_inputs_and_current_edition():
@@ -35,14 +35,17 @@ def test_disjoint_inputs_and_current_edition():
         assert categories[cwe] == category
 
 
-def test_replay_both_workers(monkeypatch):
-    first = archived()
+@pytest.mark.parametrize(
+    "archive,static", [("first", (15, 6, 9, 0)), ("response", (15, 0, 15, 0))]
+)
+def test_replay_both_workers(monkeypatch, archive, static):
+    first = archived(archive)
     runs = {mode: iter(rows) for mode, rows in first["runs"].items()}
     monkeypatch.setattr(suite, "identity", lambda: first["runs"]["SAST"][0]["identity"])
     monkeypatch.setattr(suite, "repeat", lambda mode, module: next(runs[mode]))
     assert suite.evaluate() == first
     assert first["valid"] and set(first["scores"]) == {"SAST", "DAST"}
-    for mode, expected in [("SAST", (15, 6, 9, 0)), ("DAST", (9, 0, 9, 0))]:
+    for mode, expected in [("SAST", static), ("DAST", (9, 0, 9, 0))]:
         totals = first["scores"][mode]["total"]
         assert tuple(totals[k] for k in ("tp", "fp", "tn", "fn")) == expected
         assert totals["ambiguous_hit"] + totals["ambiguous_miss"] == 6
@@ -78,7 +81,15 @@ def test_invalid_worker_withholds_scores_preserving_data(change, monkeypatch):
 def test_current_observations():
     actual = suite.evaluate()
     assert actual["valid"]
-    assert actual["units"] == archived()["units"]
+    first = archived()
+    expected = first["units"]
+    for key in ("06", "07", "26", "27", "46", "47"):
+        assert expected[key]["outcome"] == "fp"
+        assert expected[key]["context"] in ("text response", "JSON response")
+        expected[key]["outcome"] = "tn"
+    assert actual["units"] == expected
+    assert actual["scores"]["DAST"] == first["scores"]["DAST"]
+    assert archived("response")["units"] == expected
 
 
 class Tags(HTMLParser):

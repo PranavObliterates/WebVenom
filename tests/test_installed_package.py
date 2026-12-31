@@ -85,3 +85,43 @@ def test_installed_module_boundary(tmp_path, change):
         installed = checkout
     with pytest.raises(ValueError):
         compare_modules(checkout, installed)
+
+
+@pytest.mark.parametrize("form", ["both", "hash", "hashes"])
+def test_wheel_origin_binds_actual_bytes(installation, form):
+    from hashlib import sha256
+
+    expected, dist, source, receipt = installation
+    wheel = source / "test artifact.whl"
+    wheel.write_bytes(b"package")
+    digest = sha256(wheel.read_bytes()).hexdigest()
+    headers = dict(hash="sha256=" + digest, hashes={"sha256": digest})
+    archive = headers if form == "both" else {form: headers[form]}
+    receipt.write_text(json.dumps(dict(url=wheel.as_uri(), archive_info=archive)))
+    verify_origin(expected, dist, wheel)
+    wheel.write_bytes(b"changed")
+    with pytest.raises(ValueError, match="SHA-256"):
+        verify_origin(expected, dist, wheel)
+
+
+@pytest.mark.parametrize(
+    "case", ["absent", "null", "empty", "partial", "conflicting", "wrong"]
+)
+def test_ambiguous_archive_receipts(installation, case):
+    from hashlib import sha256
+
+    expected, dist, source, receipt = installation
+    wheel = source / "fixture.whl"
+    wheel.write_bytes(b"fixture")
+    digest = sha256(wheel.read_bytes()).hexdigest()
+    archive = {
+        "absent": {},
+        "null": {"hashes": None},
+        "empty": {"hashes": {}},
+        "partial": {"hash": "sha256=" + digest, "hashes": {"sha512": "x"}},
+        "conflicting": {"hash": "sha256=other", "hashes": {"sha256": digest}},
+        "wrong": {"hash": "sha256=" + digest, "hashes": {"sha256": "other"}},
+    }[case]
+    receipt.write_text(json.dumps(dict(url=wheel.as_uri(), archive_info=archive)))
+    with pytest.raises(ValueError, match="digest|SHA-256"):
+        verify_origin(expected, dist, wheel)

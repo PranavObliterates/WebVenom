@@ -9,6 +9,7 @@ import json
 from pathlib import Path
 
 from security_scanner.models.owasp2025_cwes import CWE_GROUPS
+from scripts.candidate_evidence import contracts
 from tests.test_controls import CASES
 from webvenom import (
     control_catalog,
@@ -50,6 +51,7 @@ def check(condition, subject):
 
 def reconcile():
     tasks = review_plan()
+    registered = contracts()
     policies = control_catalog()
     checks = {c["name"]: c for c in policies}
     check(len(policies) == len(checks) and checks.keys() == CASES.keys(), "policy set")
@@ -72,6 +74,11 @@ def reconcile():
         task["scanner_sources"] = source.get(cwe, [])
         task["literal_test_references"] = tests.get(cwe, [])
         check(not task["scanner_modes"] or task["scanner_sources"], cwe)
+        if task["scanner_modes"]:
+            contract = registered[cwe]
+            origin = contract["origin"].replace(".", "/") + ".py"
+            check(origin in task["scanner_sources"], cwe)
+            task["emission_contract"] = contract
         name = task["control"]
         if name:
             policy = checks[name]
