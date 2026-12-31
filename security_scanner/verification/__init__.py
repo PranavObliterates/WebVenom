@@ -9,6 +9,7 @@ from ..models.owasp import EDITIONS
 from ..models.owasp2025_cwes import CWE_CATEGORY
 from ..models.scan_result import ControlOutcome, ScanResult
 from .checks import CHECKS
+from .receipts import protection_outcome
 
 _BY_NAME = {check.key: check for check in CHECKS}
 _DEFAULTS = {
@@ -119,9 +120,34 @@ def verify_controls(
     outcomes = tuple(
         _evaluate(c, observations.get(c.key)) for c in CHECKS if c.key in selected
     )
+    return _control_result(app_name, owasp_edition, outcomes)
+
+
+def verify_protection_events(
+    app_name: str,
+    *,
+    expected: list[str],
+    events: list[dict],
+    owasp_edition: str = "2025",
+) -> ScanResult:
+    """Check ordered protection attempts against a predeclared inventory.
+
+    Each attempt needs started, one provider decision and one storage decision.
+    Positions refer to expected, never the order of the event stream. This is
+    an alternative observation for WV-CTRL-325, not another coverage unit.
+    """
+    if owasp_edition not in EDITIONS:
+        raise ValueError("Unsupported OWASP edition")
+    outcome = protection_outcome(expected, events)
+    return _control_result(app_name, owasp_edition, (outcome,), event_trace=True)
+
+
+def _control_result(app_name, owasp_edition, outcomes, *, event_trace=False):
     result = ScanResult(
         app_name,
-        scan_modes=["control-tests"],
+        scan_modes=["control-tests", "protection-events"]
+        if event_trace
+        else ["control-tests"],
         owasp_edition=owasp_edition,
         control_results=outcomes,
     )

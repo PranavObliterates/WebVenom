@@ -29,3 +29,10 @@ class Check:
         return {
             k: v.annotation for k, v in signature(self.predicate).parameters.items()
         }
+
+
+def distinct_ids(*groups: list[str]) -> None:
+    """Reject ambiguous identities before converting receipt lists to sets."""
+    for group in groups:
+        if len(group) != len(set(group)) or any(name != name.strip() for name in group):
+            raise ValueError

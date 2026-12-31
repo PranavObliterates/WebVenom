@@ -8,6 +8,7 @@ import json
 from collections import Counter
 from typing import Optional, Dict, List
 from ..models.scan_result import ScanResult
+from ..verification.evidence import control_overview
 from ..models.finding import Finding, Severity
 from .privacy import redact_text
 from ..models.owasp import category_for, DEFAULT_EDITION
@@ -100,8 +101,44 @@ def _strip_code_fences(text: str) -> str:
 def _safe_metadata(finding: Finding):
     cwe = finding.cwe if re.fullmatch(r"CWE-[0-9]{1,6}", finding.cwe or "") else "unspecified"
     status = finding.status if finding.status in ("potential", "confirmed", "informational") else "unspecified"
-    source = finding.source if finding.source in ("SAST", "DAST") else "unspecified"
+    source = finding.source if finding.source in ("SAST", "DAST", "CONTROL") else "unspecified"
     return cwe, status, source
+
+
+# Choose the subject using the current taxonomy, even for a legacy report.
+# Only these fixed strings may supply review context to an external model.
+_REVIEW_FOCUS = {
+    "A04": (
+        "Check the approved provider and operation. For writes, verify that errors and "
+        "timeouts cause rollback. For signed records, check signer and version before "
+        "admission. Never request keys or secret values."
+    ),
+    "A06": (
+        "State the business invariant. Compare allowed and denied transitions "
+        "with persisted state after rollback or retry."
+    ),
+    "A08": (
+        "Check the trusted manifest, exact artifact version and verification order "
+        "before activation. A digest alone cannot authenticate its source."
+    ),
+    "A02": (
+        "Compare effective production settings against the approved configuration. "
+        "Separate observed settings from deployment assumptions."
+    ),
+    "A05": (
+        "Identify the interpreter context if known. Verify separation of data and "
+        "instructions with parameter binding or context-specific encoding."
+    ),
+    "A03": (
+        "Reconcile direct and transitive versions with approved repositories, "
+        "support dates and tested update paths. Never invent advisories."
+    ),
+}
+
+
+def _review_focus(finding):
+    category = category_for(finding, DEFAULT_EDITION).split(":", 1)[0]
+    return _REVIEW_FOCUS.get(category, "Verify the intended policy with a local regression test.")
 
 
 def generate_ai_security_summary(result: ScanResult, api_key: Optional[str] = None) -> Dict[str, str]:
@@ -111,6 +148,15 @@ def generate_ai_security_summary(result: ScanResult, api_key: Optional[str] = No
     Returns a dict with keys:
         executive_summary, risk_assessment, remediation_plan, full_text
     """
+    # Missing evidence and local policy decisions need exact counts, even
+    # if a caller has opted into optional advice for individual findings.
+    if (
+        result.control_results
+        or result.incomplete
+        or not result.findings
+        or any(f.source == "CONTROL" for f in result.findings)
+    ):
+        return _generate_fallback_summary(result)
     key = get_session_api_key(api_key, prompt_if_missing=False)
     if not key:
         return _generate_fallback_summary(result)
@@ -123,7 +169,8 @@ def generate_ai_security_summary(result: ScanResult, api_key: Optional[str] = No
             f"{i}. [{f.severity.value}] {f.vuln_type.value}  "
             f"OWASP: {category_for(f, result.owasp_edition)}; CWE: {cwe}; status: {status}"
         )
-    finding_digest = "\n\n".join(finding_lines) or "No vulnerabilities found."
+    finding_digest = "\n\n".join(finding_lines)
+    focus = "\n".join(dict.fromkeys(_review_focus(f) for f in result.findings[:30]))
 
     prompt = f"""You are a Principal Application Security Architect producing a formal security audit report.
 
@@ -131,22 +178,28 @@ SCAN COVERAGE: {result.routes_scanned} routes  |  {result.routes_tested} dynamic
 FINDINGS: {len(result.findings)} total — CRITICAL: {result.critical_count}  HIGH: {result.high_count}  MEDIUM: {result.medium_count}  LOW: {result.low_count}
 SCAN DURATION: {result.scan_duration_seconds:.2f}s
 
-VULNERABILITY DIGEST:
+FINDING DIGEST (first {len(finding_lines)} of {len(result.findings)}):
 {finding_digest}
+
+REVIEW QUESTIONS FOR THE REPORTED CLASSES:
+{focus}
+Treat these as checks to perform, never evidence of an observed failure.
+Preserve potential versus confirmed status. Do not infer exploitability,
+compliance or successful remediation. Do not supply attack instructions.
 
 Write a professional security audit report with EXACTLY these three sections.
 Ground every statement in the actual findings above. Do not invent issues not listed.
 
 ### 1. Executive Summary
 Two to three paragraphs for a non-technical audience. State the overall security
-posture, the most severe finding categories, and the business risk if left unaddressed.
+scope, the most severe reported categories, and possible consequences if confirmed.
 Reference vulnerability types and counts only.
 
 ### 2. Attack Surface & Risk Analysis
 For each CRITICAL and HIGH finding: explain typical risks of the class. No actual source-to-sink flow, code or affected resource has been supplied; do not infer them.
 
 ### 3. Prioritised Remediation Roadmap
-A numbered, sprint-ready action plan. Order items by severity and exploitability.
+A numbered, sprint-ready action plan. Order items by reported severity and identify evidence needed for verification.
 For each action, state a generic remediation option and verification steps. Reference specific findings by their number above.
 
 Write in clear, formal prose. Do not add sections, preamble, or commentary outside
@@ -155,6 +208,8 @@ these three headings.
 
     try:
         text = redact_text(_call_gemini(prompt, key))
+        if not text.strip():
+            return _generate_fallback_summary(result)
         return _parse_ai_sections(text, result)
     except Exception as exc:
         return _generate_fallback_summary(result, error_msg=type(exc).__name__)
@@ -197,26 +252,27 @@ DETECTION METHOD: {source}
 
 CWE: {cwe}
 STATUS: {status}
+REVIEW FOCUS: {_review_focus(finding)}
+If the method is CONTROL, this is a supplied policy comparison. Treat any mismatch
+as a reason to inspect the fixture and decision. No application scan is implied.
+Keep the recorded status. Do not claim exploitability, compliance or a verified fix.
+Give one local regression check and its expected safe outcome. Avoid attack instructions.
 No source code, endpoint, or credential data is transmitted. Give generic examples only; do not claim a verified fix.
 
-Write a concise, technically accurate developer advisory in EXACTLY these four sections.
+Write a concise, technically accurate developer advisory in EXACTLY these three sections.
+Use prose only and omit code.
 Ground claims only in the vulnerability classification and evidence status above.
 
 ### Technical Detail
 In 3–5 sentences: explain typical vulnerabilities of this class, without claiming a specific source line is vulnerable.
 Explain the vulnerability class without inventing a code path.
 
-### Corrected Implementation
-Provide a generic Python illustration using placeholder names. Label it unverified and explain that application integration needs review.
-
 ### Why This Fix Works
-In 2–3 sentences: explain the security property the fix introduces (e.g., query
-parameterisation separates data from control flow) and why it closes this specific
-vulnerability class in general; do not claim a verified fix for this instance.
+Describe a defensive change, the property it should preserve and one local test
+the application owner could use to verify it. Keep suggestions conditional.
 
 ### OWASP & CWE Mapping
-State the OWASP Top 10 ({owasp_edition}) category, the CWE identifier(s), and the estimated
-developer effort to apply the fix (Low / Medium / High) with a one-sentence rationale.
+Use only the supplied OWASP Top 10 ({owasp_edition}) category and CWE. Leave missing identifiers unspecified.
 
 Respond only with these four sections. No preamble or closing remarks.
 """
@@ -406,6 +462,24 @@ def _build_remediation_plan(result: ScanResult) -> str:
 
 def _generate_fallback_summary(result: ScanResult, error_msg: str = "") -> Dict[str, str]:
     """Deterministic summary grounded in actual findings when no API key is used."""
+    if result.control_results:
+        overview = control_overview(result)
+        plan = []
+        if result.incomplete:
+            plan.append("Collect missing evidence and resolve invalid or duplicate rows before repeating the review.")
+        plan.extend(f"{f.rule_id} - {f.fix_recommendation}" for f in result.findings[:8])
+        if len(result.findings) > 8:
+            plan.append("Review the remaining mismatches in the detailed findings.")
+        return {
+            "executive_summary": overview,
+            "risk_assessment": (
+                "Only supplied observations were compared. A mismatch requires review of "
+                "the fixture and application decision. No application scan was performed."
+            ),
+            "remediation_plan": "\n".join(plan) or "Review remaining exclusions and untested cases.",
+            "full_text": overview,
+        }
+
     total = len(result.findings)
     posture = (
         "CRITICAL RISK" if result.critical_count > 0
@@ -427,7 +501,7 @@ def _generate_fallback_summary(result: ScanResult, error_msg: str = "") -> Dict[
         top_classes = ", ".join(f"{name} ({cnt})" for name, cnt in type_counts.most_common(5))
         exec_summary += f" Severity breakdown: {result.summary()}. Detected categories: {top_classes}."
     else:
-        exec_summary += " Zero vulnerabilities were detected in the analyzed scope; this does not establish security."
+        exec_summary += " No findings were recorded. This does not establish security."
 
     if error_msg:
         exec_summary += f"\n\n[Note: Gemini AI analysis unavailable — {error_msg[:200]}]"

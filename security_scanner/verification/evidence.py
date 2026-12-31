@@ -73,6 +73,8 @@ def evidence_lines(result):
         f"({len(CHECKS)} available). Results apply only to supplied cases. "
         "ASVS references identify related requirements. No certification is implied."
     )
+    if "protection-events" in result.scan_modes:
+        yield "Protection event history. Each row is one declared attempt, in expected order."
     for item in control_summary(result):
         yield (
             f"{item['category']} | {item['listed']} listed | "
@@ -88,3 +90,16 @@ def evidence_lines(result):
             f"{row['state']} | evaluated {row['evaluated']} | "
             f"mismatches {len(row['failed_rows'])} | invalid {len(row['invalid_rows'])}"
         )
+
+
+def control_overview(result):
+    """Summarize row outcomes without treating invalid rows as tested cases."""
+    checks = result.control_results
+    complete = sum(item.state != "incomplete" for item in checks)
+    evaluated = sum(item.evaluated for item in checks)
+    failed = sum(len(item.failed) for item in checks)
+    status = "incomplete" if result.incomplete else "complete for the supplied cases"
+    return (
+        f"Policy review {status}. Checks with complete evidence: {complete} of {len(checks)}. "
+        f"Evaluated rows: {evaluated}. Mismatched rows: {failed}."
+    )

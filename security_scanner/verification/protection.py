@@ -1,9 +1,11 @@
 """Offline protection contracts for local test observations."""
 
-from .spec import Check
+from .spec import Check, distinct_ids
 
 
 def password_profile(required_profile: str, effective_profile: str, reversible: bool):
+    if required_profile.strip().casefold() == "plaintext":
+        raise ValueError
     return not reversible and required_profile == effective_profile
 
 
@@ -13,6 +15,7 @@ def trusted_chain(
     validator_accepted: bool,
     connected: bool,
 ):
+    distinct_ids(trusted_anchor_ids)
     if not trusted_anchor_ids:
         raise ValueError
     return not connected or (
@@ -23,49 +26,55 @@ def trusted_chain(
 def transfer_protection(
     required_ids: list[str], observed_ids: list[str], secure_ids: list[str]
 ):
+    distinct_ids(required_ids, observed_ids, secure_ids)
     if not required_ids or not set(required_ids + secure_ids) <= set(observed_ids):
         raise ValueError
     return set(required_ids) <= set(secure_ids)
 
 
 def managed_key_sources(slots: list[str], providers: list[str], managed: list[str]):
-    if (
-        not slots
-        or len(slots) != len(set(slots))
-        or len(slots) != len(providers)
-        or not managed
-    ):
+    distinct_ids(slots, managed)
+    if not slots or len(slots) != len(providers) or not managed:
         raise ValueError
-    return set(providers) <= set(managed) and "embedded" not in providers
+    return set(providers) <= set(managed) and all(
+        p.strip().casefold() != "embedded" for p in providers
+    )
 
 
 def peer_authentication(
     peer_verified_at: int, established_at: int, intended_peer: str, verified_peer: str
 ):
-    if min(peer_verified_at, established_at) < 0:
+    if min(peer_verified_at, established_at) < 0 or peer_verified_at == established_at:
         raise ValueError
-    return peer_verified_at <= established_at and intended_peer == verified_peer
+    return peer_verified_at < established_at and intended_peer == verified_peer
 
 
 def provider_expiry(activated_at: int, expires_at: int, operations_at: list[int]):
-    if expires_at <= activated_at or not operations_at:
+    if (
+        not operations_at
+        or min(activated_at, min(operations_at)) < 0
+        or expires_at <= activated_at
+    ):
         raise ValueError
     return all(activated_at <= t < expires_at for t in operations_at)
 
 
 def protection_commit(attempted: list[str], completed: list[str], committed: list[str]):
+    distinct_ids(attempted, completed, committed)
     if not attempted or not set(completed + committed) <= set(attempted):
         raise ValueError
     return set(committed) <= set(completed)
 
 
 def hash_profiles(approved: list[str], observed: list[str]):
+    distinct_ids(approved)
     if not approved or not observed:
         raise ValueError
     return set(observed) <= set(approved)
 
 
 def randomness_outage(failed_request_ids: list[str], issued_request_ids: list[str]):
+    distinct_ids(failed_request_ids, issued_request_ids)
     if not failed_request_ids:
         raise ValueError
     return set(failed_request_ids).isdisjoint(issued_request_ids)
@@ -77,13 +86,43 @@ def output_length(minimum_bytes: int, observed_lengths: list[int]):
     return min(observed_lengths) >= minimum_bytes
 
 
+def signature_admission(
+    required_signer: str,
+    observed_signer: str,
+    required_profile: str,
+    observed_profile: str,
+    verified_version: str,
+    submitted_version: str,
+    validator_accepted: bool,
+    admitted: bool,
+):
+    """Compare one admission to the validator decision for the exact version."""
+    for label in (
+        required_signer,
+        observed_signer,
+        required_profile,
+        observed_profile,
+        verified_version,
+        submitted_version,
+    ):
+        if label != label.strip():
+            raise ValueError
+    return not admitted or (
+        validator_accepted
+        and required_signer == observed_signer
+        and required_profile == observed_profile
+        and verified_version == submitted_version
+    )
+
+
 def credential_channel(
     required_hops: list[str], observed_hops: list[str], protected_hops: list[str]
 ):
+    distinct_ids(required_hops, observed_hops, protected_hops)
     if (
         not required_hops
         or required_hops != observed_hops
-        or len(set(required_hops)) != len(required_hops)
+        or not set(protected_hops) <= set(observed_hops)
     ):
         raise ValueError
     return set(required_hops) <= set(protected_hops)
@@ -95,19 +134,16 @@ def negotiated_profile(
     local_enabled: list[str],
     selected: str,
 ):
-    if (
-        not preference
-        or len(set(preference)) != len(preference)
-        or not peer_offers
-        or not local_enabled
-    ):
+    distinct_ids(preference, peer_offers, local_enabled)
+    if not preference or not peer_offers or not local_enabled:
         raise ValueError
     common = set(peer_offers) & set(local_enabled)
     return selected == next((p for p in preference if p in common), None)
 
 
 def salt_required(profile_ids: list[str], salted_profiles: list[str]):
-    if not profile_ids:
+    distinct_ids(profile_ids, salted_profiles)
+    if not profile_ids or not set(salted_profiles) <= set(profile_ids):
         raise ValueError
     return set(profile_ids) <= set(salted_profiles)
 
@@ -125,9 +161,9 @@ def storage_cost(
     minima: list[int],
     observed: list[int],
 ):
+    distinct_ids(parameters)
     if (
         not parameters
-        or len(set(parameters)) != len(parameters)
         or len(parameters) != len(minima)
         or len(minima) != len(observed)
         or min(minima) <= 0
@@ -140,6 +176,7 @@ def storage_cost(
 
 
 def provider_build(approved_builds: list[str], selected_build: str):
+    distinct_ids(approved_builds)
     if not approved_builds:
         raise ValueError
     return selected_build in approved_builds
@@ -185,7 +222,7 @@ CHECKS = (
     Check(
         325,
         "11.2.5",
-        "Commit only records with a successful protection receipt.",
+        "Require protection success before commit. Abort on errors or timeouts and keep retries separate.",
         protection_commit,
     ),
     Check(
@@ -205,6 +242,12 @@ CHECKS = (
         "11.5.1",
         "Match the approved minimum output byte length before encoding. This does not measure entropy.",
         output_length,
+    ),
+    Check(
+        347,
+        "11.6.1",
+        "Require a successful signature check for the admitted version, expected signer and approved profile.",
+        signature_admission,
     ),
     Check(
         523,

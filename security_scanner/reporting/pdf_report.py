@@ -11,7 +11,7 @@ import xml.sax.saxutils
 from typing import Optional, Any, Dict
 
 from ..models.scan_result import ScanResult
-from ..verification.evidence import evidence_lines
+from ..verification.evidence import control_overview, evidence_lines
 from .privacy import redacted_result, redact_text
 from ..models.owasp import category_summary, category_for, finding_subtype, coverage_matrix, cwe_coverage_summary, cwe_coverage, classification_basis
 from ..models.finding import Severity
@@ -268,6 +268,8 @@ class _Styles:
 def _grade(result: ScanResult) -> str:
     if result.incomplete:
         return "INCOMPLETE — posture not established"
+    if result.control_results:
+        return "Policy mismatches observed" if result.findings else "Supplied policy cases matched"
     if result.critical_count:
         return "Critical findings observed"
     if result.high_count:
@@ -421,7 +423,12 @@ def _build_findings(
         story.append(Spacer(1, 6))
 
     if not result.findings:
-        message = "Scan incomplete; no findings in analyzed inputs." if result.incomplete else "No vulnerabilities identified in the analyzed inputs."
+        if result.control_results:
+            message = control_overview(result)
+        elif result.incomplete:
+            message = "Scan incomplete. Review missing evidence before drawing conclusions."
+        else:
+            message = "No findings in the analyzed inputs. Security remains unverified."
         story.append(Paragraph(message, s.body))
         return story
 

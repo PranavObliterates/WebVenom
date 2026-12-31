@@ -5,7 +5,7 @@ from collections import Counter
 from html import escape, unescape
 from urllib.parse import quote
 
-from .spec import Check
+from .spec import Check, distinct_ids
 
 
 # A05. Explicit output contracts for a single component, never whole documents.
@@ -57,8 +57,16 @@ def argument_vector(expected: list[str], observed: list[str]):
 def bound_query(
     template: str, statement: str, expected_args: list[str], bound_args: list[str]
 ):
-    # Narrow DB-API qmark contract. No SQL parser or database access.
-    if not expected_args or template.count("?") != len(expected_args):
+    # Compare only plain, single-statement DB-API qmark templates. Quoting,
+    # comments, named/numbered parameters and dialect operators require
+    # driver-specific evidence. Never try to parse or execute SQL here.
+    if (
+        not expected_args
+        or template.count("?") != len(expected_args)
+        or not re.fullmatch(r"[a-zA-Z0-9_.,() <>!=?*+\t\r\n-]+", template)
+        or "--" in template
+        or re.search(r"[a-zA-Z0-9_?]\?|\?[a-zA-Z0-9_?]", template)
+    ):
         raise ValueError
     return statement == template and bound_args == expected_args
 
@@ -150,12 +158,14 @@ def one_line_record(original: str, record: str):
 
 
 def runtime_sources(approved_ids: list[str], loaded_ids: list[str]):
+    distinct_ids(approved_ids, loaded_ids)
     if not loaded_ids or not approved_ids:
         raise ValueError
     return set(loaded_ids) <= set(approved_ids)
 
 
 def expression_inputs(external_fields: list[str], instruction_fields: list[str]):
+    distinct_ids(external_fields, instruction_fields)
     if not external_fields:
         raise ValueError
     return set(external_fields).isdisjoint(instruction_fields)
@@ -166,6 +176,7 @@ def generated_directives(approved: list[str], emitted: list[str]):
 
 
 def include_processing(submitted_roots: list[str], include_enabled_roots: list[str]):
+    distinct_ids(submitted_roots, include_enabled_roots)
     if not submitted_roots:
         raise ValueError
     return set(submitted_roots).isdisjoint(include_enabled_roots)
@@ -239,7 +250,11 @@ def response_type(approved_media_type: str, content_type: str):
 
 
 def expression_template(template: str, inputs: list[str], expressions: list[str]):
-    if len(set(inputs)) < 2 or len(expressions) != len(inputs):
+    if (
+        len(inputs) < 2
+        or len(set(inputs)) != len(inputs)
+        or len(expressions) != len(inputs)
+    ):
         raise ValueError
     return all(v == template for v in expressions)
 

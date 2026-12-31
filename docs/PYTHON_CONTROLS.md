@@ -35,6 +35,45 @@ print([task["cwe"] for task in review_plan("A01") if not task["control"]])
 print({item["name"]: item["fields"] for item in control_catalog()})
 ```
 
+## Check protection before a write
+
+Use `verify_protection_events` when you have an ordered history of protection and storage decisions. Declare the attempts independently, including attempts with missing events. Give each retry a fresh opaque ID. Keep keys, payloads, tokens and signatures out of the observations.
+
+```python
+from webvenom import verify_protection_events
+
+events = [
+    {"attempt": attempt, "sequence": i, "event": event}
+    for attempt, decision, effect in [
+        ("first", "timeout", "aborted"),
+        ("retry", "protected", "committed"),
+        ("other", "failed", "committed"),
+    ]
+    for i, event in enumerate(["started", decision, effect])
+]
+result = verify_protection_events(
+    "fixture", expected=["first", "retry", "other", "missing"], events=events
+)
+outcome, = result.control_results
+assert outcome.evaluated == 3
+assert outcome.failed == (3,) and outcome.invalid == (4,)
+assert result.incomplete and len(result.findings) == 1
+```
+
+Each record has exactly three fields. Sequence numbers are consecutive nonnegative integers within the attempt. Events can arrive in any order. Row numbers refer to the one-based order in `expected`.
+
+| Recorded history after `started` | Result |
+|---|---|
+| `protected` followed by `committed` or `aborted` | Matched |
+| `failed` or `timeout` followed by `aborted` | Matched |
+| `failed` or `timeout` followed by `committed` | Mismatch |
+| One start, one provider decision and one storage decision in the wrong order | Mismatch |
+| Missing, duplicate, malformed, conflicting or nonconsecutive records | Incomplete |
+
+Invalid inventories and unassignable events raise an exception. An incomplete result can also contain failed rows. The adapter uses `WV-CTRL-325`, the same check as `protection_commit`. The aggregate version compares unique IDs only and cannot establish event order. Both paths rely on trustworthy application observations. Neither enforces rollback.
+
+For `signature_admission`, record the expected and observed signer and profile, the immutable version checked by the validator, the version submitted for admission, and both decisions. An admission requires successful verification of that version by the required signer under the approved profile. A refusal is permitted. Pair a permitted case with refused and mismatched cases. Use an established validator outside WebVenom. This check compares its recorded decision.
+
 ## Run one category at a time
 
 Choose the category before collecting observations. Freeze the inventory of application fixtures and expected outcomes separately from the software that records decisions. The following example deliberately supplies one of the 17 A01 policy checks. It demonstrates why a matching decision can still leave the review incomplete.
@@ -87,13 +126,13 @@ Counts are distinct identifiers within each column. The union removes overlap be
 | A05 | 37 | 3 | 33 | 2 | 34 | 0 | 3 |
 | A07 | 36 | 3 | 34 | 1 | 36 | 0 | 0 |
 | A06 | 39 | 2 | 34 | 1 | 35 | 3 | 1 |
-| A02 | 16 | 12 | 2 | 0 | 14 | 1 | 1 |
-| A03 | 6 | 2 | 3 | 0 | 5 | 1 | 0 |
-| A04 | 32 | 3 | 16 | 0 | 19 | 13 | 0 |
+| A02 | 16 | 12 | 5 | 3 | 14 | 1 | 1 |
+| A03 | 6 | 2 | 4 | 1 | 5 | 1 | 0 |
+| A04 | 32 | 3 | 17 | 1 | 19 | 13 | 0 |
 | A08 | 14 | 1 | 10 | 0 | 11 | 2 | 1 |
 | A09 | 5 | 2 | 3 | 0 | 5 | 0 | 0 |
 | A10 | 24 | 3 | 15 | 0 | 18 | 3 | 3 |
-| Total | 249 | 54 | 167 | 4 | 217 | 23 | 9 |
+| Total | 249 | 54 | 172 | 9 | 217 | 23 | 9 |
 
 The union counts partial support. A category with no manual-only entries still needs review of the limits of every check. `review_plan()` includes the review step for each identifier. No application has been certified. `control_catalog()` provides the field names, types and guidance. [Development cases](../tests/control_cases.py) and [original regression cases](../tests/test_controls.py) demonstrate values and expected changes.
 
@@ -114,14 +153,14 @@ The union counts partial support. A category with no manual-only entries still n
 ### Interpreting contracts
 
 - **A01** requires a disjoint and complete allow/deny partition for an access matrix. Use the descriptor identity of an opened file for POSIX and the file ID plus volume for a Windows hard link. Reader lists must come from the fixture. These comparisons cannot establish race freedom or full ACL behavior. The original checks compare exact role actions, permitted objects, disclosed fields, delegated rights, alternate entry points and affected tenants. Supply all observed routes, including denials. The permission copy check uses POSIX bits from 0 to 0o777. It cannot establish ownership, ACLs or link safety.
-- **A05** assumes a fixed media type without parameters, ASCII LDAP filter values, a single unquoted XPath variable and simple field and element schemas. The library does not execute supplied expressions. The original profile checks individual HTML text and quoted attribute components, UTF-8 percent encoding, numeric and index ranges, argument vectors, a simple qmark database contract and single-line headers. Supply meaningful special characters for rendering tests. Use qmark statements without literal question marks. Equivalent alternative encodings may differ. No browser execution or complete SQL parsing is implied.
+- **A05** assumes a fixed media type without parameters, ASCII LDAP filter values, a single unquoted XPath variable and simple field and element schemas. The library does not execute supplied expressions. The original profile checks individual HTML text and quoted attribute components, UTF-8 percent encoding, numeric and index ranges, argument vectors, a simple qmark database contract and single-line headers. Supply meaningful special characters for rendering tests. Use a plain single-statement DB-API template with anonymous `?` markers. Quoting, comments, numbered or named parameters and other dialect syntax need driver-specific review. Bind values separately in order. Values may repeat. Equivalent alternative encodings may differ. No browser execution or complete SQL parsing is implied.
 - **Companion components** can supply a PHP include inventory or Java reflection flags. Use canonical file names obtained independently of the approval list. The PHP check compares file membership only. Java checks are for a designated critical public instance field or a public static field. A final reference can still reference mutable data. Two JVM controls have no asserted ASVS link. The Python library has no Java or PHP dependency.
-- **A06** uses ordered snapshots and integer minor currency units where relevant. Capture final state after the transaction. The frame policy covers a single enforced ASCII CSP with a single frame-ancestors value of self or none. It also compares allowlists, capacity, exact committed step order, independently measured upload types, cache directives, decoded query names and completion quotas. Use one documented time window and subject per sample. An aggregate capacity check cannot establish the cause of overbooking. Quoted Cache-Control extensions require review.
+- **A06** uses ordered snapshots and integer minor currency units where relevant. Capture final state after the transaction. The frame policy covers a single enforced ASCII CSP with a single frame-ancestors value of self or none. It also compares allowlists, capacity, exact committed step order, independently measured upload types, cache directives, decoded query names and completion quotas. Use one documented time window and subject per sample. An aggregate capacity check cannot establish the cause of overbooking. Use a single bare `no-store` directive for the sensitive-cache policy. Quoted extensions, duplicate directives and malformed tokens need review. Supply one normalized value per distinct layer ID.
 - **A07** uses exact ASCII DNS names without wildcards, inclusive certificate validity bounds and a strict current-good revocation policy. Observed timestamps must share one clock. These comparisons never validate a certificate chain directly. The other checks use session generation numbers, absolute age in seconds, single-use counts, password length metadata, current proof, distinct factor classes, recovery requirements, throttling and default accounts. No credential values are accepted as required inputs. The MFA profile requires two distinct classes from knowledge, possession and inherence. Use this profile where that policy applies. Session expiry is exclusive. A documented password minimum below eight is outside this profile.
-- **A02** compares a configurable limit across two or more profiles. The XML check expects acceptance of a plain record and rejection of its inert DTD counterpart under an explicit no-DTD policy.
-- **A03** uses calendar dates in YYYY-MM-DD format with an inclusive maintenance end date. The release inventory, support dates and update history are caller evidence.
+- **A02** compares a configurable limit across distinct positive settings. For `production_debug` list every production component exactly once in both the inventory and the inspection record. For `secure_cookie` and `private_cookie` supply attribute fragments from one cookie, omitting its name and value. An observed empty attribute list means flags are absent. If no response was observed, omit the entire row. Cookie prefixes, client access and delivery paths need separate review. The XML check expects acceptance of a plain record and rejection of its inert DTD counterpart under an explicit no-DTD policy.
+- **A03** uses calendar dates in YYYY-MM-DD format with an inclusive maintenance end date. For `component_sources` supply unique versioned component IDs including transitive packages. Pair each list of component IDs with its own parallel list of approved or observed repository IDs. Order between lists may differ. A missing observation is incomplete. A swapped source or an unapproved addition to a complete inventory is a mismatch. Verify provenance independently. For `upgrade_path` declare one release window, record every attempt and give each component at most one final disposition. For `advertised_actions` exercise exactly the advertised operations.
 - **A04** compares metadata to independently approved provider, transport and lifecycle requirements. Output length cannot establish entropy. Provider labels alone cannot demonstrate cryptographic strength. Never supply key material or password records.
-- **A08** compares a SHA-256 receipt to an independently trusted manifest and requires verification before activation. Supply strictly ordered event indices if both events share a coarse timestamp. Matching bytes do not authenticate the manifest.
+- **A08** compares a SHA-256 receipt to an independently trusted manifest and requires verification before activation. Supply strictly ordered event indices if both events share a coarse timestamp. Matching bytes do not authenticate the manifest. Use distinct record versions, cookie instances and field names for their respective receipts. Tied verification and activation times are incomplete.
 - **A09** assumes one physical JSON record per line, without its terminator, and exact recovery of a multiline fixture message. Delivery reconciliation uses a closed window of unique expected event IDs.
 - **A10** uses observed failures, status codes, resource inventories and persistent state snapshots. Include evidence that an interrupted operation actually changed intermediate state. The 2021 edition has no corresponding exceptional-conditions category, so this family stays unmapped.
 - Some contracts enforce one direction only. For example, an upload rejected for a separate reason is allowed. A single compliant denial cannot demonstrate availability. Pair positive and negative cases and test boundary values independently.
@@ -131,14 +170,14 @@ The union counts partial support. A category with no manual-only entries still n
 Scanner rule IDs remain unchanged. Report subtypes now distinguish SQL construction, execution and cross-file SQL. Dependency reporting uses the emitted names for unpinned versions and known advisories. Remote query reflection carries its own subtype and mode. HTTP errors and the server and CORS header observations have explicit labels. Stored, blind, mutation, self and combined stored/DOM XSS and JavaScript source flow are explicit gaps. CWE-1336 keeps its own identity and a family-based category. It adds no identifier to the published list. When comparing older exports, a changed subtype can appear as a removal and an addition.
 
 - [OWASP Top 10:2025](https://top10.owasp.org/2025/) category lists, including [A01](https://top10.owasp.org/2025/A01_2025-Broken_Access_Control/), [A05](https://top10.owasp.org/2025/A05_2025-Injection/), [A06](https://top10.owasp.org/2025/A06_2025-Insecure_Design/) and [A07](https://top10.owasp.org/2025/A07_2025-Authentication_Failures/). The [repository catalogue](../security_scanner/models/owasp2025_cwes.py) fixes all ten lists.
-- [OWASP ASVS 5.0.0 English requirements](https://github.com/OWASP/ASVS/tree/c0930bfdda1bfca01b3a4b248667e6a95a8a25ae/5.0/en). The 129 links to 79 distinct requirements are WebVenom's review aids. No ASVS level or certification is claimed.
+- [OWASP ASVS 5.0.0 English requirements](https://github.com/OWASP/ASVS/tree/c0930bfdda1bfca01b3a4b248667e6a95a8a25ae/5.0/en). The 134 links to 83 distinct requirements are WebVenom's review aids. No ASVS level or certification is claimed.
 - MITRE definitions distinguish [certificate expiry](https://cwe.mitre.org/data/definitions/298.html) and [revocation](https://cwe.mitre.org/data/definitions/299.html). The review tasks use the definitions for these identifiers.
 
 Review [individual MITRE CWE definitions](https://cwe.mitre.org/data/definitions/), including the [historical grouping](https://cwe.mitre.org/data/definitions/1035.html) and [deprecated 391](https://cwe.mitre.org/data/definitions/391.html). A listed ID is preserved even when a separate detection score would double count it.
 
 ## Current verification
 
-Run `python -m pytest -q tests/test_controls.py tests/test_control_runtimes.py tests/test_policy_observations.py`. The fixtures include Flask, Django and FastAPI clients, POSIX links, SQLite transactions, inert CSV, HTML, XML and JSON, and a temporary artifact. Install the wheel into a clean environment and run `python -I scripts/verify_installed_controls.py` for all ten category selections and a local file identity check. The Windows path checks a hard link and the fixture process only. See the [qualification history](OWASP_EXPANSION_PROGRESS.md) for measurements.
+Run `python -m pytest -q tests/test_controls.py tests/test_control_runtimes.py tests/test_policy_observations.py tests/test_protection_events.py tests/test_policy_boundaries.py tests/test_policy_advice.py`. The signature integration fixture uses the optional `cryptography` package and skips if unavailable. The fixtures include Flask, Django and FastAPI clients, POSIX links, SQLite transactions, inert CSV, HTML, XML and JSON, and a temporary artifact. Install the wheel into a clean environment and run `python -I scripts/verify_installed_controls.py` for all ten category selections and a local file identity check. The Windows path checks a hard link and the fixture process only. See the [qualification history](OWASP_EXPANSION_PROGRESS.md) for measurements.
 
 ## Historical four-category qualification
 

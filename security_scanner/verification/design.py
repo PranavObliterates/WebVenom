@@ -1,6 +1,8 @@
 """Offline design contracts for local test observations."""
 
-from .spec import Check
+import re
+
+from .spec import Check, distinct_ids
 
 
 # A06. Test the application's own documented limits and state transitions.
@@ -29,7 +31,20 @@ def sensitive_cache(cache_control: str):
     # quoted extension parameters instead of splitting inside quoted strings.
     if any(c in cache_control for c in '"\r\n'):
         raise ValueError
-    return "no-store" in {s.strip().lower() for s in cache_control.split(",")}
+    # Restrict the input to unquoted HTTP tokens and reject duplicate
+    # directives, even with different letter case or an added parameter.
+    directives = {}
+    for token in cache_control.split(","):
+        match = re.fullmatch(
+            r"([!#$%&'*+.^_`|~0-9A-Za-z-]+)(?:=([!#$%&'*+.^_`|~0-9A-Za-z-]+))?",
+            token.strip(" \t"),
+        )
+        if not match or match[1].lower() in directives:
+            raise ValueError
+        directives[match[1].lower()] = match[2]
+    if directives.get("no-store") is not None:
+        raise ValueError
+    return "no-store" in directives
 
 
 def query_privacy(private_names: list[str], decoded_query_names: list[str]):
@@ -51,10 +66,13 @@ def storage_name(submitted: str, assigned: str, stored: str):
 
 
 def password_storage(approved_profiles: list[str], observed_profiles: list[str]):
+    distinct_ids(approved_profiles)
     if (
         not approved_profiles
         or not observed_profiles
-        or "plaintext" in approved_profiles
+        or any(
+            profile.strip().casefold() == "plaintext" for profile in approved_profiles
+        )
     ):
         raise ValueError
     return set(observed_profiles) <= set(approved_profiles)
@@ -109,7 +127,8 @@ def primary_transport(observed_schemes: list[str]):
 
 
 def normalized_values(layers: list[str], values: list[str], expected: str):
-    if len(set(layers)) < 2 or len(layers) != len(values):
+    distinct_ids(layers)
+    if len(layers) < 2 or len(layers) != len(values):
         raise ValueError
     return set(values) == {expected}
 
@@ -153,7 +172,8 @@ def server_total(
 
 
 def trust_promotion(external: list[str], validated: list[str], trusted: list[str]):
-    if not external:
+    distinct_ids(external, validated, trusted)
+    if not external or not set(validated) <= set(external):
         raise ValueError
     return set(external).intersection(trusted) <= set(validated)
 
@@ -173,6 +193,7 @@ def persistent_cookie(lifetime_seconds: int, sensitive: list[str], stored: list[
 def server_validation(
     invalid: list[str], submitted_to_service: list[str], committed: list[str]
 ):
+    distinct_ids(invalid, submitted_to_service, committed)
     if not invalid or not set(invalid + committed) <= set(submitted_to_service):
         raise ValueError
     return set(invalid).isdisjoint(committed)
@@ -184,6 +205,7 @@ def argument_units(
     bound_parameters: list[str],
     bound_units: list[str],
 ):
+    distinct_ids(parameters, bound_parameters)
     if (
         not parameters
         or len(parameters) != len(required_units)
@@ -220,6 +242,7 @@ def file_type_agreement(
 def compartment_access(
     private_resources: list[str], evaluated: list[str], reachable: list[str]
 ):
+    distinct_ids(private_resources, evaluated, reachable)
     if not private_resources or not set(private_resources + reachable) <= set(
         evaluated
     ):
@@ -228,12 +251,14 @@ def compartment_access(
 
 
 def guarded_calls(invocations: list[str], guarded: list[str]):
-    if not invocations or len(set(invocations)) != len(invocations):
+    distinct_ids(invocations, guarded)
+    if not invocations or not set(guarded) <= set(invocations):
         raise ValueError
     return set(invocations) <= set(guarded)
 
 
 def decision_sources(authoritative: list[str], decision_inputs: list[str]):
+    distinct_ids(authoritative, decision_inputs)
     if not authoritative or not decision_inputs:
         raise ValueError
     return set(decision_inputs) <= set(authoritative)
@@ -256,6 +281,7 @@ def frame_policy(enforced_csp: str):
 def opener_isolation(
     untrusted_windows: list[str], observed_windows: list[str], with_opener: list[str]
 ):
+    distinct_ids(untrusted_windows, observed_windows, with_opener)
     if not untrusted_windows or not set(untrusted_windows + with_opener) <= set(
         observed_windows
     ):
@@ -264,6 +290,7 @@ def opener_isolation(
 
 
 def route_inventory(approved: list[str], enabled: list[str]):
+    distinct_ids(approved, enabled)
     if not enabled:
         raise ValueError
     return set(enabled) <= set(approved)

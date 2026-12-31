@@ -17,18 +17,17 @@ def _make_finding(endpoint: str, file_path: str, line: int, code: str, algo: str
         line=line,
         code_snippet=code,
         explanation=(
-            f"Broken cryptographic hashing function '{algo}' detected. "
-            f"MD5 and SHA-1 suffer from known collision attacks and are vulnerable "
-            f"to rapid brute-forcing. They should never be used for password hashing, "
-            f"integrity verification, or digital signatures."
+            f"The source references '{algo}'. Review the actual purpose and library "
+            "binding before treating this as a security issue. This observation alone "
+            "does not establish password storage, authentication or exposure."
         ),
         fix_recommendation=(
-            "Use modern, salted hashing algorithms such as bcrypt, argon2, or "
-            "hashlib.sha256/sha512 for general integrity."
+            "For passwords use a maintained password hashing API with an approved "
+            "password storage profile. For authenticity use a verified signature or "
+            "a library message authentication API. A digest comparison needs an "
+            "independently trusted reference. Review compatibility before migration."
         ),
-        fix_before=f"hashlib.{algo}(data.encode()).hexdigest()",
-        fix_after="from werkzeug.security import generate_password_hash\ngenerate_password_hash(data)",
-        reference="https://owasp.org/Top10/A02_2021-Cryptographic_Failures/",
+        reference="https://cheatsheetseries.owasp.org/cheatsheets/Cryptographic_Storage_Cheat_Sheet.html",
         source="SAST",
         cwe="CWE-327",
     )

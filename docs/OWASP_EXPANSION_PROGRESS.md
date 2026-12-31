@@ -176,3 +176,31 @@ Final local CPython 3.12.16 results on the candidate implementation
 - Two additional invocations of the frozen pilot reproduced all nine SAST and seven DAST observations, pins and scores from the prior revision. These observations are development evidence. They do not score the new policy checks.
 
 To resume, identify the commit introducing this entry with `git log -1 -S "Python policy verification across all categories" -- docs/OWASP_EXPANSION_PROGRESS.md` and inspect that SHA's own push CI and validation artifact. Do not transfer the base CI result. Next independent task is a separate frozen set of application decisions, including multi-user access and transaction rollback. Lock expectations and scope before observing results. Keep withheld cases separate from this public test suite.
+
+## 31 December 2026 — Protection failures and policy evidence
+
+Base `90f94494625b21cc24d4e68bea62da9b7697bbcd` passed [all ten CI jobs](https://github.com/PranavObliterates/WebVenom/actions/runs/52846731843). This entry records local results for its successor. Check the successor's own push run for the browser and platform results.
+
+The previous aggregate comparison accepted two commits against one completion ID. A required but missing observation also produced a summary reporting zero vulnerabilities. The [Python guide](PYTHON_CONTROLS.md#check-protection-before-a-write) now includes an executable example with a safe abort, a retry, an unsafe commit and missing evidence.
+
+| Priority | Change | Evidence limit |
+|---|---|---|
+| A04 | Compare ordered start, provider and storage events by attempt. Check signer, profile, version and validator decision on admission. | These checks rely on recorded decisions. A real local SSL error rolled back a SQLite write. An ephemeral Ed25519 key supplied valid and rejected verification results for synthetic records. |
+| A06 | Reject duplicate layer and invocation IDs, ambiguous cache directives and invalid validation receipts. | The transaction test reopened the database to check persisted state. Other business invariants require application-specific cases. |
+| A08 | Reject ambiguous record, field and cookie receipts, and tied verification and activation times. | A trusted manifest and the evidence collection path need independent review. |
+| A02 | Check effective debug settings and Secure and HttpOnly attributes. Require distinct configuration settings. | The Flask fixture inspected response attributes. Browser and deployment policy remain separate. |
+| A05 | Restrict the qmark comparison to a plain template and preserve ordered values with duplicates. | An initial pattern rejected valid bindings and failed six tests. After correction all 409 focused cases passed, including SQLite binding tests. Complex templates need driver-specific review. |
+| A03 | Reconcile each versioned component with its own approved source. Reject duplicate, foreign and contradictory upgrade records. | Synthetic distribution metadata exercised the comparison. No dependency was downloaded or evaluated for trust. |
+
+The optional advisor uses fixed review guidance for the six categories. Provider calls in prompt tests were replaced by a local recorder. Missing evidence and control summaries stay deterministic. Mismatches remain visible when other observations are incomplete.
+
+Five new policy checks bring the total to 172. All five overlap scanner entries. The scanner registry remains at 54 with nine overlaps, so 217 of 249 identifiers have some support. The remaining 23 manual and nine platform-specific entries have no automated check. These counts do not measure detection accuracy or certify an application. All 134 advisory references resolve to 83 distinct requirements in ASVS 5.0.0 at `c0930bfdda1bfca01b3a4b248667e6a95a8a25ae`.
+
+Local CPython 3.12.16 verification
+
+- 490 focused tests passed. The full suite passed 965 tests and four subtests. Five optional browser tests skipped locally because Playwright was unavailable in the test environment.
+- The non-performance suite passed 945 tests and four subtests with the same five skips. Both existing gates passed with 5812/6747 statements and 2617/3356 branches. The verification package exercised 981/981 statements and 416/416 branches.
+- Ruff, syntax compilation, three Node tests, the Flask, Django and FastAPI evaluations, Java and PHP fixtures, a minimal offline wheel install, all three guide examples and JSON, SARIF, HTML and PDF generation passed.
+- Two local pilot runs reproduced the previous nine static and seven dynamic observations and scores. This pilot does not score the policy checks. Keep independent held-out evaluation separate.
+
+Next review should start with the exact push CI and any changes to the policy guide. Additional application evidence is needed for broader claims about deployment behavior, rollback across services and dependency provenance.

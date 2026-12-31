@@ -4,7 +4,13 @@ import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from webvenom import control_catalog, review_plan, verify_category, verify_controls
+from webvenom import (
+    control_catalog,
+    review_plan,
+    verify_category,
+    verify_controls,
+    verify_protection_events,
+)
 
 
 def verify_local_files(root):
@@ -59,6 +65,17 @@ def verify_local_files(root):
 if __name__ == "__main__":
     assert control_catalog() and len(review_plan()) == 249
     assert verify_controls("example", {}, required=["mfa"]).incomplete
+    events = [
+        dict(attempt=attempt, sequence=i, event=event)
+        for attempt, end in [("safe", "aborted"), ("unsafe", "committed")]
+        for i, event in enumerate(["started", "timeout", end])
+    ]
+    decision = verify_protection_events(
+        "installed", expected=["safe", "unsafe", "missing"], events=events
+    )
+    (outcome,) = decision.control_results
+    assert decision.incomplete and outcome.failed == (2,) and outcome.invalid == (3,)
+    assert len(decision.findings) == 1 and decision.findings[0].rule_id == "WV-CTRL-325"
     for n in range(1, 11):
         code = f"A{n:02}"
         required = {r["control"] for r in review_plan(code) if r["control"]}

@@ -341,7 +341,7 @@ class TestSARIFAndAdvisor:
     def test_advisor_fallback_is_grounded_in_actual_findings(self):
         """Fallback advisor summary must reflect actual scan findings rather than hardcoded claims."""
         empty_summary = generate_ai_security_summary(_make_empty_result(), api_key="")
-        assert "Zero vulnerabilities were detected" in empty_summary["executive_summary"]
+        assert "No findings were recorded" in empty_summary["executive_summary"]
         assert "No finding-specific remediation" in empty_summary["remediation_plan"]
 
         xss_only = ScanResult(app_name="xss_app", routes_scanned=1)

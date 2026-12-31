@@ -592,6 +592,8 @@ AMBIGUOUS += [
     ("file_markers", {"hex_files": ["not hex"]}),
     ("primary_transport", {"observed_schemes": []}),
     ("normalized_values", {"layers": ["a", "a"]}),
+    ("normalized_values", {"layers": ["a"], "values": ["5"]}),
+    ("normalized_values", {"layers": ["a", "b"], "values": ["5"]}),
     ("message_boundaries", {"front_lengths": [0]}),
     ("confirmation", {"amount": -1}),
     ("trusted_initializers", {"effective_sources": []}),
@@ -612,6 +614,23 @@ AMBIGUOUS += [
 ]
 
 CONFIGURATION = {
+    "production_debug": (
+        489,
+        dict(
+            components=["web", "worker"], inspected=["worker", "web"], debug_enabled=[]
+        ),
+        dict(debug_enabled=["worker"]),
+    ),
+    "secure_cookie": (
+        614,
+        dict(attributes=["Path=/", "Secure"]),
+        dict(attributes=["Path=/Secure"]),
+    ),
+    "private_cookie": (
+        1004,
+        dict(attributes=["HTTPONLY", "SameSite=Strict"]),
+        dict(attributes=[]),
+    ),
     "config_variation": (
         547,
         {"configured": [10, 15], "observed": [10, 15]},
@@ -629,6 +648,16 @@ AMBIGUOUS += [
 ]
 
 SUPPLY = {
+    "component_sources": (
+        1357,
+        dict(
+            inventory=["root@1", "leaf@2"],
+            approved_sources=["first", "second"],
+            observed_components=["leaf@2", "root@1"],
+            observed_sources=["second", "first"],
+        ),
+        dict(observed_sources=["first", "second"]),
+    ),
     "advertised_actions": (
         447,
         {"advertised": ["save"], "exercised": ["save"], "supported": ["save"]},
@@ -657,6 +686,20 @@ AMBIGUOUS += [
 ]
 
 PROTECTION = {
+    "signature_admission": (
+        347,
+        dict(
+            required_signer="publisher",
+            observed_signer="publisher",
+            required_profile="approved",
+            observed_profile="approved",
+            verified_version="v1",
+            submitted_version="v1",
+            validator_accepted=True,
+            admitted=True,
+        ),
+        dict(validator_accepted=False),
+    ),
     "password_profile": (
         261,
         {"required_profile": "p1", "effective_profile": "p1", "reversible": False},

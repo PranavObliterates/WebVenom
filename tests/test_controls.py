@@ -314,7 +314,7 @@ def test_review_plan_and_no_scanner_credit():
     catalog = control_catalog()
     assert {r["name"] for r in catalog} == CASES.keys()
     assert len(set(r["rule_id"] for r in catalog)) == len(CASES)
-    assert sum(r["asvs"] is not None for r in catalog) == 129
+    assert sum(r["asvs"] is not None for r in catalog) == 134
     for item in catalog:
         assert item["fields"].keys() == CASES[item["name"]][1].keys()
     catalog[0]["fields"].clear()
@@ -371,9 +371,9 @@ def test_all_reports_and_data_minimization(edition, tmp_path):
         ("A05", 37, 33, 1, 0, 3),
         ("A07", 36, 34, 2, 0, 0),
         ("A06", 39, 34, 1, 3, 1),
-        ("A02", 16, 2, 12, 1, 1),
-        ("A03", 6, 3, 2, 1, 0),
-        ("A04", 32, 16, 3, 13, 0),
+        ("A02", 16, 5, 9, 1, 1),
+        ("A03", 6, 4, 1, 1, 0),
+        ("A04", 32, 17, 2, 13, 0),
         ("A08", 14, 10, 1, 2, 1),
         ("A09", 5, 3, 2, 0, 0),
         ("A10", 24, 15, 3, 3, 3),

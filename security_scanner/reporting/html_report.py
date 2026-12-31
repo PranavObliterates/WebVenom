@@ -3,7 +3,7 @@ import html as _html_stdlib
 from datetime import datetime
 from typing import List, Optional
 from ..models.scan_result import ScanResult
-from ..verification.evidence import evidence_lines
+from ..verification.evidence import control_overview, evidence_lines
 from .privacy import redacted_result
 from ..models.owasp import category_summary, category_for, finding_subtype, coverage_matrix, cwe_coverage, cwe_coverage_summary, classification_basis
 
@@ -515,7 +515,12 @@ def _build_html_parts(result: ScanResult) -> List[str]:
         doc_parts.extend(finding_parts)
         doc_parts.append("\n")
     else:
-        message = 'Scan incomplete; no findings in analyzed inputs.' if result.incomplete else 'No security issues found within the analyzed scope; this is not proof of security.'
+        if result.control_results:
+            message = esc(control_overview(result))
+        elif result.incomplete:
+            message = 'Scan incomplete. Review missing evidence before drawing conclusions.'
+        else:
+            message = 'No security issues found within the analyzed scope. This does not establish security.'
         doc_parts.append(f'        <div class="empty-state">{message}</div>\n')
     doc_parts.append(_SCRIPT_FOOTER)
     return doc_parts

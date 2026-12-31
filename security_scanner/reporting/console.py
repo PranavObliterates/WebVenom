@@ -2,6 +2,7 @@
 from collections import Counter
 from ..models.scan_result import ScanResult
 from .privacy import redacted_result
+from ..verification.evidence import control_overview
 from ..models.owasp import category_for, finding_subtype
 from ..models.finding import Severity
 
@@ -66,7 +67,12 @@ def print_report(result: ScanResult) -> None:
         for warning in result.warnings:
             header_lines.append(f"  [!] {warning}")
 
-    if not result.findings:
+    if result.control_results:
+        header_lines.append("  " + control_overview(result))
+        if not result.findings:
+            _safe_print("\n".join(header_lines + [line]))
+            return
+    elif not result.findings:
         if result.incomplete:
             header_lines.append("\n  [!] Scan incomplete; no findings in analyzed inputs.")
         else:

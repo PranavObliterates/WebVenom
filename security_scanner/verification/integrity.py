@@ -2,10 +2,11 @@
 
 import re
 
-from .spec import Check
+from .spec import Check, distinct_ids
 
 
 def verified_records(submitted: list[str], verified: list[str], accepted: list[str]):
+    distinct_ids(submitted, verified, accepted)
     if not submitted or not set(verified + accepted) <= set(submitted):
         raise ValueError
     return set(accepted) <= set(verified)
@@ -14,18 +15,21 @@ def verified_records(submitted: list[str], verified: list[str], accepted: list[s
 def integrity_channels(
     required: list[str], inventoried: list[str], enforced: list[str]
 ):
+    distinct_ids(required, inventoried, enforced)
     if not required or not set(required + enforced) <= set(inventoried):
         raise ValueError
     return set(required) <= set(enforced)
 
 
 def module_origin(approved: list[str], effective: list[str], selected: str):
+    distinct_ids(approved, effective)
     if not approved or not effective or selected not in effective:
         raise ValueError
     return set(effective) <= set(approved)
 
 
 def directory_writers(authorized_writers: list[str], effective_writers: list[str]):
+    distinct_ids(authorized_writers, effective_writers)
     return set(effective_writers) <= set(authorized_writers)
 
 
@@ -38,6 +42,7 @@ def artifact_identity(
             for v in [manifest_sha256, observed_sha256]
         )
         or min(verified_at, activated_at) < 0
+        or verified_at == activated_at
     ):
         raise ValueError
     return (
@@ -47,6 +52,7 @@ def artifact_identity(
 
 
 def validated_cookies(received: list[str], validated: list[str], consumed: list[str]):
+    distinct_ids(received, validated, consumed)
     if not received or not set(validated + consumed) <= set(received):
         raise ValueError
     return set(consumed) <= set(validated)
@@ -55,6 +61,7 @@ def validated_cookies(received: list[str], validated: list[str], consumed: list[
 def cookie_authority(
     server_grants: list[str], cookie_grants: list[str], granted: list[str]
 ):
+    distinct_ids(server_grants, cookie_grants, granted)
     if not cookie_grants:
         raise ValueError
     return set(granted) <= set(server_grants).intersection(cookie_grants)
@@ -63,11 +70,10 @@ def cookie_authority(
 def extension_manifest(
     extensions: list[str], versions: list[str], loaded_name: str, loaded_version: str
 ):
-    if (
-        not extensions
-        or len(extensions) != len(versions)
-        or len(extensions) != len(set(extensions))
-    ):
+    distinct_ids(extensions)
+    if any(v != v.strip() for v in versions + [loaded_name, loaded_version]):
+        raise ValueError
+    if not extensions or len(extensions) != len(versions):
         raise ValueError
     return dict(zip(extensions, versions)).get(loaded_name) == loaded_version
 
@@ -79,6 +85,7 @@ def external_asset(
     loaded_revision: str,
     integrity_verified: bool,
 ):
+    distinct_ids(origins)
     if not origins:
         raise ValueError
     return (
@@ -89,6 +96,7 @@ def external_asset(
 
 
 def bound_fields(writable: list[str], submitted: list[str], changed: list[str]):
+    distinct_ids(writable, submitted, changed)
     if not submitted:
         raise ValueError
     return set(changed) <= set(writable).intersection(submitted)
