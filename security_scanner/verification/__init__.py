@@ -128,17 +128,22 @@ def verify_protection_events(
     *,
     expected: list[str],
     events: list[dict],
+    stores: list[str] | None = None,
+    readbacks: list[dict] | None = None,
     owasp_edition: str = "2025",
 ) -> ScanResult:
     """Check ordered protection attempts against a predeclared inventory.
 
     Each attempt needs started, one provider decision and one storage decision.
+    Optionally give a store inventory and independent post-decision observations
+    of one fresh mutation per attempt, expected on every store after commit and
+    on none after abort. Readback fields are attempt, store, sequence, present.
     Positions refer to expected, never the order of the event stream. This is
     an alternative observation for WV-CTRL-325, not another coverage unit.
     """
     if owasp_edition not in EDITIONS:
         raise ValueError("Unsupported OWASP edition")
-    outcome = protection_outcome(expected, events)
+    outcome = protection_outcome(expected, events, stores=stores, readbacks=readbacks)
     return _control_result(app_name, owasp_edition, (outcome,), event_trace=True)
 
 
@@ -152,6 +157,8 @@ def _control_result(app_name, owasp_edition, outcomes, *, event_trace=False):
         control_results=outcomes,
     )
     for item in outcomes:
+        if item.storage:
+            result.scan_modes.append("storage-readback")
         check = _BY_NAME[item.name]
         cwe = f"CWE-{check.cwe}"
         if item.state == "incomplete":
@@ -171,7 +178,12 @@ def _control_result(app_name, owasp_edition, outcomes, *, event_trace=False):
                     "",
                     f"{len(item.failed)} of {item.evaluated} evaluated cases differed from the supplied policy. "
                     "Review the fixture and the application decision.",
-                    check.guidance,
+                    check.guidance
+                    + (
+                        " Reconcile the recorded storage decision with each persisted mutation using a fresh reader."
+                        if item.storage and item.storage.disagreed
+                        else ""
+                    ),
                     source="CONTROL",
                     status="potential",
                     confidence="MEDIUM",

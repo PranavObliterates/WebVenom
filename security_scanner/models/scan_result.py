@@ -6,16 +6,27 @@ from .owasp import DEFAULT_EDITION
 
 
 @dataclass(frozen=True)
+class StorageEvidence:
+    """Aggregate readback counts and positions in the declared attempt list."""
+    stores: int
+    required: int
+    usable: int
+    disagreed: tuple[int, ...]
+    incomplete: tuple[int, ...]
+
+
+@dataclass(frozen=True)
 class ControlOutcome:
     """Only fixed check names, counts and one-based row numbers leave verification."""
     name: str
     evaluated: int
     failed: tuple[int, ...]
     invalid: tuple[int, ...]
+    storage: StorageEvidence | None = None
 
     @property
     def state(self) -> str:
-        if self.invalid or not self.evaluated:
+        if self.invalid or not self.evaluated or (self.storage and self.storage.incomplete):
             return "incomplete"
         return "mismatch" if self.failed else "matched"
 

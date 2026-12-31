@@ -74,6 +74,38 @@ Invalid inventories and unassignable events raise an exception. An incomplete re
 
 For `signature_admission`, record the expected and observed signer and profile, the immutable version checked by the validator, the version submitted for admission, and both decisions. An admission requires successful verification of that version by the required signer under the approved profile. A refusal is permitted. Pair a permitted case with refused and mismatched cases. Use an established validator outside WebVenom. This check compares its recorded decision.
 
+### Compare decisions with persisted writes
+
+An application can report an abort while a second store retains a write. For a test that requires the **same fresh marker** on every store after a commit and on none after an abort, declare the stores in advance. Use a new marker for each attempt, including retries. Wait for the agreed consistency point, then use independent readers to check for that marker. Record a Boolean for each store. If a read fails, omit it and preserve the error in the test log. A failed read cannot establish absence.
+
+```python
+from webvenom import verify_protection_events
+
+trace = [
+    {"attempt": "one", "sequence": i, "event": event}
+    for i, event in enumerate(["started", "failed", "aborted"])
+]
+# Synthetic example of the two observations after reopening the stores.
+result = verify_protection_events(
+    "fixture", expected=["one"], events=trace, stores=["primary", "mirror"],
+    readbacks=[
+        {"attempt": "one", "store": "primary", "sequence": 3, "present": False},
+        {"attempt": "one", "store": "mirror", "sequence": 3, "present": True},
+    ],
+)
+outcome, = result.control_results
+assert outcome.state == "mismatch" and outcome.failed == (1,)
+assert outcome.storage.usable == 2 and outcome.storage.disagreed == (1,)
+assert len(result.findings) == 1 and result.findings[0].status == "potential"
+```
+
+- Supply both optional lists together. Use opaque, distinct store IDs. An undeclared store or attempt raises an error. Each observation needs an integer sequence later than the final event for that attempt. Different stores may share a checkpoint.
+- Missing, stale, malformed and repeated observations leave a gap. A repeated pair invalidates every observation for that pair. A broken event history cannot be repaired by a readback.
+- A usable contradiction in another store or a policy violation in the event history still counts as one failed attempt. Otherwise an unresolved attempt leaves the evaluated denominator. Any gap marks the result incomplete. JSON and SARIF include `storage_readback` counts and one-based attempt positions. The disagreement and incomplete lists can overlap. Neither list adds a new rule or CWE.
+- The caller supplies the observations. WebVenom cannot establish reader independence, event authenticity, marker freshness or completeness of the declared inventory. This contract does not fit selective replication, compensating writes or a checkpoint taken before replication settles.
+
+The [SQLite regression](../tests/test_storage_readback.py) reopens two temporary databases after a local SSL input error. It checks the persisted markers without using an external service.
+
 ## Run one category at a time
 
 Choose the category before collecting observations. Freeze the inventory of application fixtures and expected outcomes separately from the software that records decisions. The following example deliberately supplies one of the 17 A01 policy checks. It demonstrates why a matching decision can still leave the review incomplete.
@@ -177,7 +209,11 @@ Review [individual MITRE CWE definitions](https://cwe.mitre.org/data/definitions
 
 ## Current verification
 
-Run `python -m pytest -q tests/test_controls.py tests/test_control_runtimes.py tests/test_policy_observations.py tests/test_protection_events.py tests/test_policy_boundaries.py tests/test_policy_advice.py`. The signature integration fixture uses the optional `cryptography` package and skips if unavailable. The fixtures include Flask, Django and FastAPI clients, POSIX links, SQLite transactions, inert CSV, HTML, XML and JSON, and a temporary artifact. Install the wheel into a clean environment and run `python -I scripts/verify_installed_controls.py` for all ten category selections and a local file identity check. The Windows path checks a hard link and the fixture process only. See the [qualification history](OWASP_EXPANSION_PROGRESS.md) for measurements.
+Run `python -m pytest -q tests/test_controls.py tests/test_control_runtimes.py tests/test_policy_observations.py tests/test_protection_events.py tests/test_storage_readback.py tests/test_installed_package.py tests/test_policy_boundaries.py tests/test_policy_advice.py`. The signature integration fixture uses the optional `cryptography` package and skips if unavailable. The fixtures include Flask, Django and FastAPI clients, POSIX links, SQLite transactions, inert CSV, HTML, XML and JSON, and a temporary artifact.
+
+Run the installation check from a clean checkout and a separate environment after installing this trusted build. Use `python -I scripts/verify_installed_controls.py` after `python -m pip install .`. If you installed a local wheel, append `--wheel path/to/the-installed.whl` with the exact file used for installation. The command checks the installer’s local origin record, project name and version, imported package locations, and the file list and bytes of Python sources in both packages. It requires a non-editable local install. It also runs all ten category selections and a local file identity check.
+
+This is a build consistency check. The installer record is unsigned. It cannot authenticate a publisher, transitive dependency, build environment or wheel archive. The script imports WebVenom and is intended for trusted builds only. The Windows path checks a hard link and the fixture process only. See the [qualification history](OWASP_EXPANSION_PROGRESS.md) for measurements.
 
 ## Historical four-category qualification
 

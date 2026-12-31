@@ -4,6 +4,8 @@ from ..models.owasp2025_cwes import CWE_GROUPS
 from .checks import CHECKS
 from .review import review_plan
 
+_EVENTS_ONLY = "Only reported events were checked. Persisted state was not compared."
+
 
 def control_evidence(result):
     """Keep case counts independent of findings and selected scanner modes."""
@@ -25,6 +27,15 @@ def control_evidence(result):
                 "invalid_rows": list(outcome.invalid),
             }
         )
+        if outcome.storage:
+            storage = outcome.storage
+            rows[-1]["storage_readback"] = {
+                "stores": storage.stores,
+                "required": storage.required,
+                "usable": storage.usable,
+                "disagreement_rows": list(storage.disagreed),
+                "incomplete_rows": list(storage.incomplete),
+            }
     return rows
 
 
@@ -75,6 +86,8 @@ def evidence_lines(result):
     )
     if "protection-events" in result.scan_modes:
         yield "Protection event history. Each row is one declared attempt, in expected order."
+        if "storage-readback" not in result.scan_modes:
+            yield _EVENTS_ONLY
     for item in control_summary(result):
         yield (
             f"{item['category']} | {item['listed']} listed | "
@@ -91,6 +104,15 @@ def evidence_lines(result):
             f"mismatches {len(row['failed_rows'])} | invalid {len(row['invalid_rows'])}"
         )
 
+        if "storage_readback" in row:
+            storage = row["storage_readback"]
+            yield (
+                f"Storage readback | {storage['stores']} stores | "
+                f"{storage['usable']} of {storage['required']} observations usable | "
+                f"{len(storage['disagreement_rows'])} attempts with disagreements | "
+                f"{len(storage['incomplete_rows'])} attempts with gaps. Counts may overlap."
+            )
+
 
 def control_overview(result):
     """Summarize row outcomes without treating invalid rows as tested cases."""
@@ -99,7 +121,16 @@ def control_overview(result):
     evaluated = sum(item.evaluated for item in checks)
     failed = sum(len(item.failed) for item in checks)
     status = "incomplete" if result.incomplete else "complete for the supplied cases"
-    return (
+    overview = (
         f"Policy review {status}. Checks with complete evidence: {complete} of {len(checks)}. "
         f"Evaluated rows: {evaluated}. Mismatched rows: {failed}."
     )
+    if "protection-events" in result.scan_modes and "storage-readback" not in result.scan_modes:
+        overview += " " + _EVENTS_ONLY
+    for item in checks:
+        if item.storage:
+            overview += (
+                f" Storage readback used {item.storage.usable} of {item.storage.required} observations."
+                f" Attempts with storage disagreements: {len(item.storage.disagreed)}."
+            )
+    return overview

@@ -52,7 +52,7 @@ These counts describe check definitions. They cannot confirm execution of an ind
 
 Use `review_plan("A01")` to list the work for one 2025 category. `verify_category` requires every Python policy check for the chosen category and reports missing evidence as incomplete. `verify_controls` accepts a selected subset. Both run offline on test observations supplied by the caller. See the [Python control guide](docs/PYTHON_CONTROLS.md) for examples and limitations.
 
-Use [`verify_protection_events`](docs/PYTHON_CONTROLS.md#check-protection-before-a-write) to check what the application did after a provider succeeded, failed or timed out. The result distinguishes a safe abort, a policy mismatch and missing evidence. Each retry needs its own attempt ID.
+Use [`verify_protection_events`](docs/PYTHON_CONTROLS.md#check-protection-before-a-write) to check what the application did after a provider succeeded, failed or timed out. By default, the check evaluates reported decisions. Pass `stores` and `readbacks` to [compare those decisions with persisted writes](docs/PYTHON_CONTROLS.md#compare-decisions-with-persisted-writes). A mismatch remains visible even if another store has missing evidence. Each retry needs its own attempt ID.
 
 Across all ten categories, the library lists 249 CWEs. Scanner candidates address 54, Python policy checks address 172 and nine overlap. The remaining 32 require manual or platform-specific review. These are capability counts. They do not establish detection accuracy, evidence of execution or application compliance.
 

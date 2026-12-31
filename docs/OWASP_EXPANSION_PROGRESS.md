@@ -204,3 +204,24 @@ Local CPython 3.12.16 verification
 - Two local pilot runs reproduced the previous nine static and seven dynamic observations and scores. This pilot does not score the policy checks. Keep independent held-out evaluation separate.
 
 Next review should start with the exact push CI and any changes to the policy guide. Additional application evidence is needed for broader claims about deployment behavior, rollback across services and dependency provenance.
+
+## 31 December 2026 — Persisted writes and installed package checks
+
+The scheduled update moved main from `90f94494625b21cc24d4e68bea62da9b7697bbcd` to [`17a3709dec07ae9ddaab9f0fbeed3afe362abdb4`](https://github.com/PranavObliterates/WebVenom/commit/17a3709dec07ae9ddaab9f0fbeed3afe362abdb4). Its [ten CI jobs passed](https://github.com/PranavObliterates/WebVenom/actions/runs/52888052335), including the 15 Chromium job tests and four repeated tests in the isolated network namespace.
+
+**A04 and A06.** A local SSL input error rolled back a SQLite transaction after a second database had independently committed. Reopening both files showed the marker absent in the primary and present in the mirror. The original event check matched the reported abort. [Optional store observations](PYTHON_CONTROLS.md#compare-decisions-with-persisted-writes) now expose one potential mismatch for that attempt. Event-only calls still work and disclose their scope. Missing observations never earn a match or suppress an independently observed contradiction. The regression suite includes all 54 combinations of six provider and storage decisions with two stores each present, absent or unobserved. These are public development controls.
+
+**A03 and A08.** The existing portable installation check now compares the installer's recorded local source, package identity and version to the requested build. It compares the imported package roots and installed Python files with the checkout. The first isolated offline wheel build lacked cached build tools. The retry used installed setuptools 84.2.1 and wheel 0.48.0 with build isolation disabled. Both a separate local pip install and a minimal wheel installation matched all 64 Python files. The unsigned installer record cannot establish who built the distribution or authenticate its dependencies.
+
+| Measurement | Scheduled commit, Python 3.12 CI | Follow-up, local CPython 3.12.16 |
+|---|---:|---:|
+| Full suite passed | 965 | 1009 |
+| Non-performance tests passed | 945 | 989 |
+| Covered statements | 5812/6747 | 5884/6819 |
+| Covered branches | 2617/3356 | 2656/3394 |
+
+Both suite counts exclude four passing subtests and five optional browser skips in each run. An independent local run from the scheduled commit archive reproduced its 945 non-performance passes and both coverage fractions exactly. The existing coverage gates passed unchanged. Local verification package coverage was 1045/1045 statements and 454/454 branches. Other checks passed for 455 focused tests, three Node tests, Ruff, syntax compilation, Flask, Django, FastAPI and all four guide examples. The examples used the installed wheel. JSON, SARIF, HTML and PDF tests exercised both reporting editions.
+
+Two local benchmark runs per revision used the same pinned inputs and expectations. All nine static and seven dynamic observation sets and scores matched an archive of `17a3709`. Follow-up SAST times were 0.084 and 0.080 seconds with 21760 KiB peak RSS each. DAST times were 0.476 and 0.471 seconds with 50968 and 50844 KiB peaks. These small pilot measurements do not score the new policy evidence or establish a performance change. The 217 partially addressed identifiers, 23 manual reviews and nine platform-specific entries are unchanged.
+
+For the exact successor and its CI artifact, use `git log -1 -S "Persisted writes and installed package checks" -- docs/OWASP_EXPANSION_PROGRESS.md` and check that commit's push run. Next, independently freeze application-level tests for concurrent retries and delayed replication, including a defined read checkpoint, before comparing outcomes. The current check relies on the caller to supply complete, independent observations for fresh markers.
