@@ -55,6 +55,7 @@ browser = [
     "playwright>=1.48",
 ]
 dev = [
+    "cryptography>=43",
     "google-genai>=0.1.0",
     "pytest>=7.0",
     "pypdf>=5.0",

@@ -206,6 +206,7 @@ CASES = (
             dict(enabled_names=["demo"]),
         ),
     }
+    | extra.OBSERVATIONS
     | extra.ACCESS
     | extra.EXCEPTIONS
     | extra.LOGGING_POLICY
@@ -304,9 +305,9 @@ def test_review_plan_and_no_scanner_credit():
     assert len(rows) == len(expected) == 249
     assert {r["cwe"] for r in rows} == {f"CWE-{c}" for c in expected}
     assert Counter(r["scope"] for r in rows) == {
-        "partial": 223,
-        "manual": 18,
-        "outside-python": 8,
+        "partial": 241,
+        "manual": 4,
+        "reference-only": 4,
     }
     assert {r["control"] for r in rows if r["control"]} == CASES.keys()
     with pytest.raises(ValueError):
@@ -365,25 +366,25 @@ def test_all_reports_and_data_minimization(edition, tmp_path):
 
 
 @pytest.mark.parametrize(
-    "category,listed,policies,scanner_only,manual,outside",
+    "category,listed,policies,scanner_only,manual,reference",
     [
         ("A01", 40, 17, 23, 0, 0),
-        ("A05", 37, 33, 1, 0, 3),
+        ("A02", 16, 6, 9, 0, 1),
+        ("A03", 6, 4, 1, 0, 1),
+        ("A04", 32, 27, 2, 2, 1),
+        ("A05", 37, 36, 1, 0, 0),
+        ("A06", 39, 38, 1, 0, 0),
         ("A07", 36, 34, 2, 0, 0),
-        ("A06", 39, 34, 1, 3, 1),
-        ("A02", 16, 5, 9, 1, 1),
-        ("A03", 6, 4, 1, 1, 0),
-        ("A04", 32, 21, 2, 9, 0),
-        ("A08", 14, 10, 1, 2, 1),
+        ("A08", 14, 11, 1, 2, 0),
         ("A09", 5, 3, 2, 0, 0),
-        ("A10", 24, 17, 3, 2, 2),
+        ("A10", 24, 20, 3, 0, 1),
     ],
 )
 def test_full_category_and_omitted_observation(
-    category, listed, policies, scanner_only, manual, outside
+    category, listed, policies, scanner_only, manual, reference
 ):
     rows = review_plan(category)
-    assert len(rows) == listed == policies + scanner_only + manual + outside
+    assert len(rows) == listed == policies + scanner_only + manual + reference
     samples = {r["control"]: [CASES[r["control"]][1]] for r in rows if r["control"]}
     result = verify_category("fixture", category, samples)
     assert not result.incomplete and not result.findings
@@ -399,7 +400,8 @@ def test_full_category_and_omitted_observation(
         with_failed_rows=0,
         scanner_only=scanner_only,
         manual=manual,
-        outside_python=outside,
+        outside_python=0,
+        reference_only=reference,
     )
     omitted, other, *_ = samples
     del samples[omitted]
@@ -476,3 +478,47 @@ def test_log_parse_failure_and_duplicate_directive():
     assert not result.incomplete and {
         item.name: item.failed for item in result.control_results
     } == {"frame_policy": (2, 3), "log_boundaries": (1, 2)}
+
+
+def test_suite_decisions(tmp_path):
+    """Exercise the installed CLI contract with independent fixture expectations."""
+    from base64 import b64encode
+    from hashlib import sha256
+    from unittest.mock import patch
+
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+    from webvenom import review_message
+    from webvenom.review import main
+
+    release = tmp_path / "release.bin"
+    release.write_bytes(b"local fixture")
+    inputs = tmp_path / "observations.json"
+    keys = tmp_path / "trust.json"
+    records = tmp_path / "reviews.json"
+    data = {name: [good] for name, (_, good, _) in CASES.items()}
+    inputs.write_text(json.dumps(data), encoding="utf-8")
+    reviews, public = {}, {}
+    for cwe in ("CWE-331", "CWE-342", "CWE-506", "CWE-509"):
+        key = Ed25519PrivateKey.generate()
+        public[cwe] = b64encode(key.public_key().public_bytes_raw()).decode("ascii")
+        evidence = f"independent fixture {cwe}".encode()
+        fields = dict(decision="approved", issued_at=50, expires_at=60)
+        msg = review_message(cwe=cwe, release_sha256=sha256(release.read_bytes()).hexdigest(),
+                             evidence_sha256=sha256(evidence).hexdigest(), **fields)
+        reviews[cwe] = dict(**fields, evidence=b64encode(evidence).decode("ascii"),
+                            signature=b64encode(key.sign(msg)).decode("ascii"))
+    keys.write_text(json.dumps(public), encoding="utf-8")
+    records.write_text(json.dumps(reviews), encoding="utf-8")
+    args = ["--release", str(release), "--observations", str(inputs),
+            "--trusted-keys", str(keys), "--reviews", str(records)]
+    with patch("webvenom.review.time.time", return_value=50):
+        assert main(args) == 0
+        data["switch_path"][0] = {"expected_labels": ["a"], "visited_labels": ["a", "b"]}
+        inputs.write_text(json.dumps(data), encoding="utf-8")
+        assert main(args) == 1
+        release.write_bytes(b"replacement")
+        assert main(args) == 2
+        release.write_bytes(b"local fixture")
+        del data["fault_recovery"]
+        inputs.write_text(json.dumps(data), encoding="utf-8")
+        assert main(args) == 2

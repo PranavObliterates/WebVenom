@@ -133,7 +133,7 @@ Use `verify_category` for every available policy check within a single category.
 
 JSON `control_summary` and SARIF `runs[0].properties.controlSummary` list selected categories using 2025 identifiers even when findings use the 2021 edition. HTML and PDF show the same denominators. Each row satisfies the following identities.
 
-- `listed = available + scanner_only + manual + outside_python`. A check available in both modes counts once under policy availability.
+- `listed = available + scanner_only + manual + outside_python + reference_only`. A check available in both modes counts once under policy availability.
 - `selected = matched + mismatch + incomplete`. The selected count can be smaller than the available count.
 - `with_failed_rows` includes incomplete checks that also had mismatches. Never add this overlapping count to the denominator.
 - `scanner_only` counts available candidates without a policy check. It provides no evidence that a scanner ran.
@@ -150,37 +150,34 @@ For independent review, retain the revision, policy version, case IDs, environme
 
 ## Scope by category
 
-Counts are distinct identifiers within each column. The union removes overlap between scanner candidates and policy checks. The last two columns have neither.
+Each column counts distinct identifiers. The union removes overlaps. Companion platform observations are supplied to Python by the caller.
 
-| 2025 | Listed | Scanner | Policy | Both | Union | Manual | Outside Python |
+| 2025 | Listed | Scanner | Policy | Both | Union | Specialist | Reference only |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | A01 | 40 | 23 | 17 | 0 | 40 | 0 | 0 |
-| A05 | 37 | 3 | 33 | 2 | 34 | 0 | 3 |
+| A02 | 16 | 12 | 6 | 3 | 15 | 0 | 1 |
+| A03 | 6 | 2 | 4 | 1 | 5 | 0 | 1 |
+| A04 | 32 | 3 | 27 | 1 | 29 | 2 | 1 |
+| A05 | 37 | 3 | 36 | 2 | 37 | 0 | 0 |
+| A06 | 39 | 2 | 38 | 1 | 39 | 0 | 0 |
 | A07 | 36 | 3 | 34 | 1 | 36 | 0 | 0 |
-| A06 | 39 | 2 | 34 | 1 | 35 | 3 | 1 |
-| A02 | 16 | 12 | 5 | 3 | 14 | 1 | 1 |
-| A03 | 6 | 2 | 4 | 1 | 5 | 1 | 0 |
-| A04 | 32 | 3 | 17 | 1 | 19 | 13 | 0 |
-| A08 | 14 | 1 | 10 | 0 | 11 | 2 | 1 |
+| A08 | 14 | 1 | 11 | 0 | 12 | 2 | 0 |
 | A09 | 5 | 2 | 3 | 0 | 5 | 0 | 0 |
-| A10 | 24 | 3 | 15 | 0 | 18 | 3 | 3 |
-| Total | 249 | 54 | 172 | 9 | 217 | 23 | 9 |
+| A10 | 24 | 3 | 20 | 0 | 23 | 0 | 1 |
+| Total | 249 | 54 | 196 | 9 | 241 | 4 | 4 |
 
-The union counts partial support. A category with no manual-only entries still needs review of the limits of every check. `review_plan()` includes the review step for each identifier. No application has been certified. `control_catalog()` provides the field names, types and guidance. [Development cases](../tests/control_cases.py) and [original regression cases](../tests/test_controls.py) demonstrate values and expected changes.
+The union means partial support, including comparisons of caller-supplied metadata. A full row does not establish the quality or completeness of any detector. The scanner runs separately from the policy suite. The [offline guide](offline-assurance.md) documents policy inputs and external approvals. [Development cases](../tests/control_cases.py) and [regression cases](../tests/test_controls.py) demonstrate the expected results.
 
-### Work with no Python policy or scanner check
+### Review tasks outside the union
 
 | Category | CWEs | Disposition |
 |---|---|---|
-| A05 | 103, 104, 564 | Review Struts and Hibernate in their native environment. |
-| A06 | 316, 656, 657 | Review memory retention and the design assumptions with the system owner. Trace each invariant to a test. |
-| A06 | 382 | Verify lifecycle behavior in a Java EE container. |
-| A02 | 16, 1174 | Review members of the configuration grouping separately. Exercise ASP.NET validation in its own framework. |
-| A03 | 1035 | Reconcile the historical grouping against current component advisories, with no additional credit. |
-| A04 | 320, 323, 326, 329, 331, 332, 335, 336, 337, 340, 342, 760, 1241 | Require provider documentation, lifecycle controls and independently reviewed configuration. Check the individual review task for each identifier. No secret or generator material is needed. |
-| A08 | 506, 509, 926 | Refer component provenance to the responsible reviewer. Check Android export permissions in the platform build. |
-| A10 | 391, 396, 703 | Track deprecated or broad identifiers against specific handling tests. Review intentionally broad handlers with their recovery paths. |
-| A10 | 397, 476, 484 | Review checked exception declarations, native pointers and switch fallthrough in applicable components. |
+| A02, A03, A04 | 16, 1035, 320 | Groupings. Review their applicable members without duplicating credit. |
+| A04 | 331, 342 | Obtain independent platform assurance of entropy and generator state management. |
+| A08 | 506, 509 | Require independent source, provenance and endpoint reviews. |
+| A10 | 391 | Deprecated identifier. Trace it to a current, concrete condition. |
+
+The `scope` values in `review_plan()` now distinguish `reference-only` from `manual`. The summary retains `outside_python` for compatibility. A zero in that column means an observation schema is available for every previously external item. It does not mean that Python collected platform evidence. The `companion_evidence` flag marks the nine entries originally routed to external reviewers. Each control must still be assessed for applicability.
 
 ### Interpreting contracts
 
@@ -209,7 +206,7 @@ Review [individual MITRE CWE definitions](https://cwe.mitre.org/data/definitions
 
 ## Current verification
 
-Run `python -m pytest -q tests/test_controls.py tests/test_control_runtimes.py tests/test_policy_observations.py tests/test_protection_events.py tests/test_storage_readback.py tests/test_installed_package.py tests/test_policy_boundaries.py tests/test_policy_advice.py`. The signature integration fixture uses the optional `cryptography` package and skips if unavailable. The fixtures include Flask, Django and FastAPI clients, POSIX links, SQLite transactions, inert CSV, HTML, XML and JSON, and a temporary artifact.
+Run `python -m pytest -q tests/test_controls.py tests/test_control_runtimes.py tests/test_policy_observations.py tests/test_protection_events.py tests/test_storage_readback.py tests/test_installed_package.py tests/test_policy_boundaries.py tests/test_policy_advice.py tests/test_offline_suite.py tests/test_companion_receipts.py tests/test_assurance.py`. The signature integration fixture uses the optional `cryptography` package and skips if unavailable. The fixtures include Flask, Django and FastAPI clients, POSIX links, SQLite transactions, inert CSV, HTML, XML and JSON, and a temporary artifact.
 
 Run the installation check from a clean checkout and a separate environment after installing this trusted build. Use `python -I scripts/verify_installed_controls.py` after `python -m pip install .`. If you installed a local wheel, append `--wheel path/to/the-installed.whl` with the exact file used for installation. The command checks the installer’s local origin record, project name and version, imported package locations, and the file list and bytes of Python sources in both packages. It requires a non-editable local install. It also runs all ten category selections and a local file identity check.
 

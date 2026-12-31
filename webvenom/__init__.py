@@ -8,6 +8,7 @@ Usage:
     result = scan_app(app)
     print_report(result)
 """
+from .assurance import review_message, verify_suite
 from security_scanner.core.scanner import scan_app
 from security_scanner.verification import (
     control_catalog, verify_category, verify_controls, verify_protection_events,
@@ -28,6 +29,8 @@ __version__ = "0.3.0"
 __all__ = [
     "scan_app",
     "control_catalog",
+    "review_message",
+    "verify_suite",
     "review_plan",
     "verify_controls",
     "verify_category",

@@ -1090,3 +1090,91 @@ AMBIGUOUS += [
     ("java_throws", {"inventory_complete": False}),
     ("java_throws", {"declared_types": ["Exception"]}),
 ]
+
+OBSERVATIONS = {
+    "model_rejection": (
+        1174, dict(invalid_fields=["count"], errors=["count"], accepted=False, writes=0),
+        dict(writes=1),
+    ),
+    "iv_policy": (
+        329, dict(approved_profile="reviewed", active_profile="reviewed", provider_managed=True, override=False),
+        dict(override=True),
+    ),
+    "generator_readiness": (332, dict(ready_at=2, first_issue_at=3), dict(first_issue_at=1)),
+    "initialization_owner": (
+        335, dict(approved_owner="service", effective_owner="service", manual_seed_calls=0),
+        dict(manual_seed_calls=1),
+    ),
+    "restart_initialization": (
+        336, dict(instances=["first", "second"], epochs=["a", "b"]), dict(epochs=["a", "a"]),
+    ),
+    "seed_sources": (
+        337, dict(approved_sources=["platform"], observed_sources=["platform"], fallback_used=False),
+        dict(observed_sources=["other"]),
+    ),
+    "identifier_access": (
+        340, dict(approved_service="id", active_service="id", owner_allowed=True, other_allowed=False),
+        dict(other_allowed=True),
+    ),
+    "form_validation": (
+        103, dict(required_fields=["a", "b"], validated_fields=["b", "a"], skipped=[]),
+        dict(validated_fields=["a"], skipped=["b"]),
+    ),
+    "form_hierarchy": (
+        104, dict(approved_bases=["demo.Validated"], superclasses=["demo.Validated", "java.lang.Object"]),
+        dict(superclasses=["java.lang.Object"]),
+    ),
+    "hibernate_binding": (
+        564, dict(approved_template="Q1", executed_template="Q1", required_names=["id"], bound_names=["id"]),
+        dict(bound_names=[]),
+    ),
+    "memory_lifetime": (
+        316, dict(acquired_at=1, cleared_at=5, max_lifetime=4, included_in_dump=False), dict(cleared_at=6),
+    ),
+    "container_lifecycle": (
+        382, dict(handled_requests=3, exit_requests=0, instance_survived=True), dict(exit_requests=1),
+    ),
+    "published_interface": (
+        656, dict(authorized=False, allowed_before=False, allowed_after=False), dict(allowed_after=True),
+    ),
+    "invariant_tests": (
+        657, dict(required=["i"], owned=["i"], executed=["i"], passed=["i"]), dict(owned=[]),
+    ),
+    "component_export": (
+        926, dict(allowed=True, exported=True, required_permissions=["read"], enforced_permissions=["read"]),
+        dict(enforced_permissions=[]),
+    ),
+    "native_null_contract": (
+        476, dict(null_cases=["n"], rejected=["n"], dereferenced=[]), dict(dereferenced=["n"]),
+    ),
+    "switch_path": (
+        484, dict(expected_labels=["case1"], visited_labels=["case1"]), dict(visited_labels=["case1", "case2"]),
+    ),
+    "fault_recovery": (
+        703, dict(expected_faults=["timeout"], observed_faults=["timeout"],
+                  recovered=["timeout"], unexpected_writes=[]),
+        dict(unexpected_writes=["timeout"]),
+    ),
+}
+
+AMBIGUOUS += [
+    ("model_rejection", {"writes": -1}),
+    ("model_rejection", {"invalid_fields": []}),
+    ("iv_policy", {"active_profile": " padded"}),
+    ("generator_readiness", {"first_issue_at": 2}),
+    ("initialization_owner", {"manual_seed_calls": -1}),
+    ("restart_initialization", {"epochs": ["a"]}),
+    ("seed_sources", {"approved_sources": []}),
+    ("identifier_access", {"owner_allowed": 1}),
+    ("form_validation", {"skipped": ["a"]}),
+    ("form_hierarchy", {"superclasses": []}),
+    ("hibernate_binding", {"required_names": ["id", "id"]}),
+    ("memory_lifetime", {"cleared_at": 0}),
+    ("container_lifecycle", {"handled_requests": 0}),
+    ("published_interface", {"authorized": 0}),
+    ("invariant_tests", {"executed": []}),
+    ("component_export", {"allowed": False}),
+    ("native_null_contract", {"rejected": ["unexpected"]}),
+    ("switch_path", {"visited_labels": []}),
+    ("fault_recovery", {"recovered": ["unexpected"]}),
+]

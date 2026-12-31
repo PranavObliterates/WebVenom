@@ -231,3 +231,9 @@ For the exact successor and its CI artifact, use `git log -1 -S "Persisted write
 The [evidence guide](offline-assurance.md) covers six additional policy contracts. The current union is 223 of 249 identifiers, from 178 policies and 54 scanner candidates with nine overlaps. Eighteen require manual review and eight remain outside Python. A04 has 21 policies and two additional scanner-only entries. A10 has 17 policies and three additional scanner-only entries. Java declarations require a supplied inventory.
 
 Local checks used 178 matching and changed policy fixtures, 136 ambiguous cases, ten category summaries and both report editions. Temporary SQLite tests exercise concurrent duplicate writes, a manually delayed copy and a secondary write surviving a primary rollback. The Java source fixture uses reflection on its own three methods. Signature tests use ephemeral keys. No scanner benchmark was reproduced for this revision. These fixtures cannot establish production replication guarantees or independent detection rates.
+
+## Consolidated offline release review
+
+Building on 32583fb, this change adds 18 receipt comparisons and a release-bound review workflow. The [current table](PYTHON_CONTROLS.md#scope-by-category) separates 54 scanner candidates, 196 offline policies, nine overlaps, four independent reviews and four reference-only entries. This is 241 partially addressed IDs and 249 documented dispositions. The scanner count is unchanged.
+
+The [release review](offline-assurance.md#run-the-full-policy-suite) requires all policies and separate approvals for four specialist reviews. Control fixtures include one matching and one changed outcome per policy. The installed-wheel tests cover mismatches, missing evidence, signature substitution, expiry, both report editions, and Java and C test observations. No independent scanner accuracy, full framework qualification or compliance result is claimed.

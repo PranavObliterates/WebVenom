@@ -114,6 +114,8 @@ def generate_sarif_report(result: ScanResult) -> Dict[str, Any]:
                                "categorySummary": category_summary(result, matrix=matrix),
                                "cweCoverage": cwe_coverage(result),
                                "controlResults": control_evidence(result),
+                               "releaseSha256": result.release_sha256,
+                               "specialistReviews": dict(result.specialist_reviews),
                                "controlSummary": control_summary(result),
                                "warnings": result.warnings},
             }

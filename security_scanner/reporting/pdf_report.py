@@ -680,6 +680,9 @@ def save_pdf_report(
         for row in cwe_coverage_summary(result):
             story.append(rl["Paragraph"](_esc(f"{row['category']}: {row['candidate_detector']} candidate-covered / {row['listed']} listed; {row['unsupported']} unsupported"), s.body_sm))
         rows = cwe_coverage(result)
+        for scope, title in (("reference-only", "Reference only"), ("manual", "Independent review required")):
+            ids = [r["cwe"] for r in rows if r["scope"] == scope]
+            story.append(rl["Paragraph"](_esc(f"{title}: {', '.join(ids)}"), s.body_sm))
         for category in sorted({row["category"] for row in rows}):
             story.append(rl["Paragraph"](_esc(category), s.h3))
             for state in ("attempted", "attempted-incomplete", "skipped", "unsupported"):

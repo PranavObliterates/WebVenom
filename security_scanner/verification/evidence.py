@@ -69,6 +69,7 @@ def control_summary(result):
                 "scanner_only": sum(
                     not t["control"] and bool(t["scanner_modes"]) for t in tasks
                 ),
+                "reference_only": sum(t["scope"] == "reference-only" for t in tasks),
                 "manual": sum(t["scope"] == "manual" for t in tasks),
                 "outside_python": sum(t["scope"] == "outside-python" for t in tasks),
             }
@@ -84,6 +85,10 @@ def evidence_lines(result):
         f"({len(CHECKS)} available). Results apply only to supplied cases. "
         "ASVS references identify related requirements. No certification is implied."
     )
+    if result.specialist_reviews:
+        yield f"Reviewed release SHA-256: {result.release_sha256}"
+        for cwe, state in result.specialist_reviews:
+            yield f"{cwe} | independent signed review | {state}"
     if "protection-events" in result.scan_modes:
         yield "Protection event history. Each row is one declared attempt, in expected order."
         if "storage-readback" not in result.scan_modes:
@@ -95,7 +100,7 @@ def evidence_lines(result):
             f"{item['matched']} matched | {item['incomplete']} incomplete | "
             f"{item['with_failed_rows']} with mismatches including incomplete cases | "
             f"{item['scanner_only']} scanner only | {item['manual']} manual | "
-            f"{item['outside_python']} outside Python"
+            f"{item['outside_python']} outside Python | {item['reference_only']} reference only"
         )
     for row in rows:
         yield (
@@ -133,4 +138,10 @@ def control_overview(result):
                 f" Storage readback used {item.storage.usable} of {item.storage.required} observations."
                 f" Attempts with storage disagreements: {len(item.storage.disagreed)}."
             )
+    if result.specialist_reviews:
+        approved = sum(state == "approved" for _, state in result.specialist_reviews)
+        overview += (
+            f" Independent approvals: {approved} of {len(result.specialist_reviews)}."
+            " This run does not execute the scanner or certify the application."
+        )
     return overview

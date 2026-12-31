@@ -48,6 +48,8 @@ class ScanResult:
     owasp_edition: str = DEFAULT_EDITION
     scan_modes: List[str] = field(default_factory=list)
     control_results: tuple[ControlOutcome, ...] = ()
+    specialist_reviews: tuple[tuple[str, str], ...] = ()
+    release_sha256: str = ""
 
     @property
     def critical_count(self) -> int:

@@ -1,4 +1,4 @@
-"""Deterministic registry of the ten offline policy modules, in category order."""
+"""Deterministic registry of offline policy modules."""
 
 from . import (
     access,
@@ -9,6 +9,7 @@ from . import (
     injection,
     integrity,
     logging_policy,
+    observations,
     protection,
     supply,
 )
@@ -24,4 +25,5 @@ CHECKS = (
     *integrity.CHECKS,
     *logging_policy.CHECKS,
     *exceptions.CHECKS,
+    *observations.CHECKS,
 )

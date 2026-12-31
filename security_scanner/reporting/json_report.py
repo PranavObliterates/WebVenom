@@ -62,6 +62,8 @@ def generate_json_report(result: ScanResult) -> str:
         "scan_modes": result.scan_modes,
         "coverage": matrix,
         "control_results": control_evidence(result),
+        "release_sha256": result.release_sha256,
+        "specialist_reviews": dict(result.specialist_reviews),
         "control_summary": control_summary(result),
         "category_summary": category_summary(result, matrix=matrix),
         "cwe_coverage": cwe_coverage(result),

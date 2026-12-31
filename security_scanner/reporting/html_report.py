@@ -451,7 +451,7 @@ def _build_html_parts(result: ScanResult) -> List[str]:
             '<p>Scanner counts exclude Python control tests. Unsupported means no scanner candidate. Manual review is still needed.</p><ul>'
             + "".join(f"<li>{esc(row['category'])}: {row['candidate_detector']} candidate-covered / {row['listed']} listed; {row['unsupported']} unsupported</li>" for row in cwe_coverage_summary(result))
             + '</ul><details><summary>Individual CWE coverage states</summary><ul>'
-            + "".join(f"<li>{esc(row['cwe'])} — {esc(row['category'])}: {esc(row['state'])}; {row['findings']} finding(s)</li>" for row in cwe_coverage(result))
+            + "".join(f"<li>{esc(row['cwe'])} — {esc(row['category'])}: {esc(row['state'])}; {row['findings']} finding(s) | {esc(row['scope'])} | policy {esc(row['control_state'])}</li>" for row in cwe_coverage(result))
             + "</ul></details></section>"
         )
     mode_label = esc(", ".join(result.scan_modes) or "not recorded")

@@ -292,6 +292,9 @@ def cwe_coverage(result):
         return []
     modes = set(result.scan_modes)
     from ..verification.evidence import control_evidence
+    from ..verification.review import review_plan
+    tasks = {item["cwe"]: item for item in review_plan()}
+    reviews = dict(result.specialist_reviews)
     evidence = {row["cwe"]: row["state"] for row in control_evidence(result)}
     counts = {}
     for finding in result.findings:
@@ -305,6 +308,10 @@ def cwe_coverage(result):
                      else "attempted-incomplete" if result.incomplete else "attempted")
             rows.append({"cwe": f"CWE-{cwe}", "category": category_label("2025", category),
                          "state": state, "candidate_modes": list(available),
+                         "scope": tasks[f"CWE-{cwe}"]["scope"],
+                         "companion_evidence": tasks[f"CWE-{cwe}"]["companion_evidence"],
+                         "control": tasks[f"CWE-{cwe}"]["control"],
+                         "specialist_review": reviews.get(f"CWE-{cwe}"),
                          "control_state": evidence.get(f"CWE-{cwe}", "not-run"),
                          "findings": counts.get(f"CWE-{cwe}", 0)})
     return rows

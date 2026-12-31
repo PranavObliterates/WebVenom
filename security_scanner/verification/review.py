@@ -8,6 +8,9 @@ from ..models.owasp import category_label
 from ..models.owasp2025_cwes import CWE_GROUPS, CWE_MODES
 from .checks import CHECKS
 
+REFERENCE_ONLY = frozenset({16, 320, 391, 1035})
+SPECIALIST = frozenset({331, 342, 506, 509})
+
 # In a mixed deployment route these checks to the component's own reviewer.
 _OUTSIDE = {
     103: "Review the Java Struts validate method against the form specification.",
@@ -289,7 +292,9 @@ def review_plan(category: str | None = None) -> list[dict]:
             check = checks.get(cwe)
             modes = CWE_MODES.get(cwe, ())
             scope = (
-                "partial"
+                "reference-only"
+                if cwe in REFERENCE_ONLY
+                else "partial"
                 if modes or check
                 else "outside-python"
                 if cwe in _OUTSIDE
@@ -300,6 +305,7 @@ def review_plan(category: str | None = None) -> list[dict]:
                     "category": category_label("2025", number),
                     "cwe": f"CWE-{cwe}",
                     "scope": scope,
+                    "companion_evidence": cwe in _OUTSIDE,
                     "scanner_modes": list(modes),
                     "control": check.key if check else None,
                     "asvs": check.reference if check else None,
