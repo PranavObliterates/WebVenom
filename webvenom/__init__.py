@@ -8,6 +8,8 @@ Usage:
     result = scan_app(app)
     print_report(result)
 """
+from .receipts import handler_scope_row, java_throws_row, php_includes_row
+from .attestation import observation_message
 from .assurance import review_evidence, review_message, verify_suite
 from security_scanner.core.scanner import scan_app
 from security_scanner.verification import (
@@ -29,8 +31,12 @@ __version__ = "0.3.0"
 __all__ = [
     "scan_app",
     "control_catalog",
+    "handler_scope_row",
+    "java_throws_row",
+    "php_includes_row",
     "review_evidence",
     "review_message",
+    "observation_message",
     "verify_suite",
     "review_plan",
     "verify_controls",

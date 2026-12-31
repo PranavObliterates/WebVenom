@@ -1,6 +1,6 @@
 """Offline exceptions contracts for local test observations."""
 
-from .spec import Check
+from .spec import Check, PartialMismatch
 
 
 def debug_markers(restricted: list[str], debug_records: list[str]):
@@ -145,13 +145,18 @@ def handler_scope(caught_types: list[str], approved_types: list[str]):
 
 def java_throws(declared_types: list[str], inventory_complete: bool):
     """One getExceptionTypes() receipt per Java method, including empty declarations."""
-    if not inventory_complete or len(set(declared_types)) != len(declared_types) or any(
+    if len(set(declared_types)) != len(declared_types) or any(
         "." not in name or not all(p.replace("$", "_").isidentifier() for p in name.split("."))
         for name in declared_types
     ):
         raise ValueError
-    return not {"java.lang.Exception", "java.lang.Throwable", "java.lang.Error",
-                "java.lang.RuntimeException"}.intersection(declared_types)
+    broad = {"java.lang.Exception", "java.lang.Throwable", "java.lang.Error",
+             "java.lang.RuntimeException"}.intersection(declared_types)
+    if not inventory_complete:
+        if broad:
+            raise PartialMismatch
+        raise ValueError
+    return not broad
 
 
 CHECKS = (

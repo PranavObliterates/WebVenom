@@ -23,10 +23,11 @@ class ControlOutcome:
     failed: tuple[int, ...]
     invalid: tuple[int, ...]
     storage: StorageEvidence | None = None
+    partial_failures: tuple[int, ...] = ()
 
     @property
     def state(self) -> str:
-        if self.invalid or not self.evaluated or (self.storage and self.storage.incomplete):
+        if self.invalid or self.partial_failures or not self.evaluated or (self.storage and self.storage.incomplete):
             return "incomplete"
         return "mismatch" if self.failed else "matched"
 
@@ -51,6 +52,7 @@ class ScanResult:
     specialist_reviews: tuple[tuple[str, str], ...] = ()
     release_sha256: str = ""
     review_documents_required: bool = False
+    observation_signature: str | None = None
 
     @property
     def critical_count(self) -> int:

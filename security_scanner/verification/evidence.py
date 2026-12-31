@@ -27,6 +27,8 @@ def control_evidence(result):
                 "invalid_rows": list(outcome.invalid),
             }
         )
+        if outcome.partial_failures:
+            rows[-1]["partial_failure_rows"] = list(outcome.partial_failures)
         if outcome.storage:
             storage = outcome.storage
             rows[-1]["storage_readback"] = {
@@ -102,6 +104,7 @@ def evidence_lines(result):
     )
     if result.specialist_reviews:
         yield f"Reviewed release SHA-256: {result.release_sha256}"
+        yield f"Observation signature: {result.observation_signature}"
         yield ("Signed document manifests required." if result.review_documents_required
                else "Signature review only. Supporting records were not checked separately.")
         for cwe, state in result.specialist_reviews:
@@ -126,6 +129,8 @@ def evidence_lines(result):
             f"mismatches {len(row['failed_rows'])} | invalid {len(row['invalid_rows'])}"
         )
 
+        if "partial_failure_rows" in row:
+            yield f"Failed rows with incomplete inventories: {len(row['partial_failure_rows'])}"
         if "storage_readback" in row:
             storage = row["storage_readback"]
             yield (
@@ -158,6 +163,7 @@ def control_overview(result):
     if result.specialist_reviews:
         approved = sum(state == "approved" for _, state in result.specialist_reviews)
         overview += (
+            f" Observation signature: {result.observation_signature}."
             f" Independent approvals: {approved} of {len(result.specialist_reviews)}."
             " This run does not execute the scanner or certify the application."
         )

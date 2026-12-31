@@ -63,6 +63,7 @@ def generate_json_report(result: ScanResult) -> str:
         "coverage": matrix,
         "control_results": control_evidence(result),
         "release_sha256": result.release_sha256,
+        "observation_signature": result.observation_signature,
         "specialist_reviews": dict(result.specialist_reviews),
         "control_summary": control_summary(result),
         "category_summary": category_summary(result, matrix=matrix),

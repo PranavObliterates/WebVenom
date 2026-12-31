@@ -9,7 +9,7 @@ How it works:
   2. Define passive DAST test cases: Flask routes receive benign baseline requests
   3. Run the scanner's analyzers on each snippet / app
   4. Compare scanner output to ground truth
-  5. Calculate and display metrics (separate + combined)
+  5. Report static smoke metrics separately from observed passive requests
 """
 import sqlite3
 from flask import Flask, request, render_template_string  # type: ignore
@@ -19,9 +19,8 @@ from security_scanner.analyzers.a03_cross_site_scripting import XSSAnalyzer  # t
 from security_scanner.analyzers.a02_hardcoded_secrets import SecretsAnalyzer  # type: ignore
 from security_scanner.analyzers.a03_server_side_template_injection import SSTIAnalyzer  # type: ignore
 from security_scanner.analyzers.a08_insecure_deserialization import DeserializationAnalyzer  # type: ignore
-from security_scanner.dynamic.payload_tester import run_dast_tests  # type: ignore
+from scripts.passive_check import verify_baselines
 from security_scanner.core.route_discovery import discover_flask_routes  # type: ignore
-from security_scanner.models.finding import VulnerabilityType  # type: ignore
 
 # ─── SAST Test Cases ───────────────────────────────────────────────────────────
 # Each test case: (description, source_code, vuln_type, is_vulnerable)
@@ -398,10 +397,9 @@ def _build_dast_safe_app():
 
 
 DAST_TEST_CASES = [
-    ("DAST passive: vulnerable app receives no exploit payloads",
-     _build_dast_vulnerable_app, VulnerabilityType.SQL_INJECTION, False),
-    ("DAST passive: safe app receives no exploit payloads",
-     _build_dast_safe_app, VulnerabilityType.SQL_INJECTION, False),
+    ("vulnerable", _build_dast_vulnerable_app,
+     ["/", "/user", "/search", "/profile", "/ssti", "/pickle"]),
+    ("safe", _build_dast_safe_app, ["/", "/user", "/search"]),
 ]
 
 
@@ -514,85 +512,24 @@ def evaluate_sast():
 
 
 def evaluate_dast():
-    tp: int = 0
-    fp: int = 0
-    tn: int = 0
-    fn: int = 0
-
-    _print_header("DAST (PASSIVE DYNAMIC SAFETY) EVALUATION")
-    print()
-
-    for description, app_builder, vuln_type, expect_found in DAST_TEST_CASES:
+    """Verify the request inventory without awarding true negatives for silence."""
+    _print_header("PASSIVE FLASK REQUESTS")
+    completed = {}
+    for name, app_builder, expected in DAST_TEST_CASES:
         app = app_builder()
-        routes = discover_flask_routes(app)
-        try:
-            findings = run_dast_tests(app, routes)
-        except Exception as e:
-            findings = []
-            print(f"  [ERR] {description} — {e}")
-            if expect_found:
-                fn += 1  # type: ignore
-            else:
-                tn += 1  # type: ignore
-            continue
-
-        detected = any(
-            f.vuln_type in {
-                VulnerabilityType.SQL_INJECTION,
-                VulnerabilityType.XSS,
-                VulnerabilityType.SSTI,
-                VulnerabilityType.INSECURE_DESERIALIZATION,
-            }
-            for f in findings
+        completed[name] = verify_baselines(
+            app.test_client(), discover_flask_routes(app), expected
         )
-
-        if expect_found and detected:
-            status = "[OK] TP"
-            tp += 1  # type: ignore
-        elif expect_found and not detected:
-            status = "[XX] FN"
-            fn += 1  # type: ignore
-        elif not expect_found and not detected:
-            status = "[OK] TN"
-            tn += 1  # type: ignore
-        else:
-            status = "[XX] FP"
-            fp += 1  # type: ignore
-
-        print(f"  {status}  {description}")
-
-    _print_confusion_matrix(tp, fp, tn, fn, "DAST SAFETY")
-    metrics = _calc_metrics(tp, fp, tn, fn)
-    _print_metrics(metrics, "DAST SAFETY (no exploit detection)")
-    return metrics
+        print(f"  [OK] {name} completed {len(completed[name])} planned GETs")
+    return completed
 
 
 def evaluate():
-    """Run full evaluation (SAST + DAST) and print combined results."""
-    print()
-    print("*" * 70)
-    print("  SECURITY SCANNER -- FULL EVALUATION REPORT")
-    print("*" * 70)
-
+    """Report static smoke scores and request receipts separately."""
     sast = evaluate_sast()
-    dast = evaluate_dast()
-
-    # Combined metrics
-    combined_tp = sast["tp"] + dast["tp"]
-    combined_fp = sast["fp"] + dast["fp"]
-    combined_tn = sast["tn"] + dast["tn"]
-    combined_fn = sast["fn"] + dast["fn"]
-    combined = _calc_metrics(combined_tp, combined_fp, combined_tn, combined_fn)
-
-    _print_confusion_matrix(combined_tp, combined_fp, combined_tn, combined_fn, "COMBINED")
-    _print_metrics(combined, "COMBINED (SAST + DAST)")
-
-    print("*" * 70)
+    passive = evaluate_dast()
     print("  EVALUATION COMPLETE")
-    print("*" * 70)
-    print()
-
-    return combined
+    return {"sast": sast, "passive": passive}
 
 
 if __name__ == "__main__":

@@ -107,7 +107,12 @@ class AssuranceTests(unittest.TestCase):
             self.skipTest("requires JDK 11+")
         source = Path(__file__).with_name("ThrowsReceipt.java")
         lines = subprocess.check_output([java, str(source)], text=True, timeout=30).splitlines()
+        from webvenom import java_throws_row
         self.assertEqual(len(lines), 3)
+        rows = [dict(method=line.split()[0], throws=line.split()[1:]) for line in lines]
+        observed = java_throws_row(["narrow", "broad", "empty"], rows)
+        self.assertTrue(observed["inventory_complete"])
+        self.assertEqual(observed["declared_types"], ["java.io.IOException", "java.lang.Exception"])
         for line in lines:
             method, *types = line.split()
             row = dict(declared_types=types, inventory_complete=True)

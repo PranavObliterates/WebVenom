@@ -58,6 +58,8 @@ The 2025 catalogue tracks **249 identifiers**. There are 54 scanner candidates b
 
 ### Offline release review
 
+For release gates, [require signed observations](docs/offline-assurance.md#bind-policy-observations-to-a-release) to bind the application test results to the exact release, policy catalogue and validity window. The default remains compatible with unsigned observations.
+
 Use [document verification](docs/offline-assurance.md#check-supporting-documents-for-each-specialist-review) to compare each specialist approval with the exact records the reviewer signed. The four reference-only entries link to related check results without duplicating findings.
 
 Run `python -m webvenom.review --catalog` to see the policy schemas. [The offline evidence guide](docs/offline-assurance.md) explains how to run all policies against supplied observations, verify specialist approvals for an exact release, and write PDF, HTML, JSON and SARIF reports. Install the `signing` extra for signature verification.
@@ -338,7 +340,9 @@ pip install -e ".[dev]"
 pytest
 ```
 
-Run the framework accuracy and safety evaluation scripts:
+Run the [second synthetic benchmark](docs/VALIDATION.md#second-synthetic-benchmark) with `python -m scripts.benchmark_v2`. The first 30 cases yielded two static false positives on escaped HTML text and zero dynamic false positives across six negative header cases. Six ambiguous observations were excluded. These are narrow tests of three rules.
+
+Run the framework development checks separately:
 
 ```bash
 python -m scripts.evaluate_flask

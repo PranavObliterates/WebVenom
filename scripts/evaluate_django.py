@@ -46,7 +46,7 @@ from security_scanner.analyzers.a03_server_side_template_injection import SSTIAn
 from security_scanner.analyzers.a08_insecure_deserialization import DeserializationAnalyzer
 from security_scanner.analyzers.a05_security_misconfiguration import check_django_config
 from security_scanner.core.route_discovery import discover_django_routes
-from security_scanner.dynamic.payload_tester import run_django_dast_tests
+from scripts.passive_check import verify_baselines
 from security_scanner.models.finding import VulnerabilityType
 
 
@@ -427,69 +427,18 @@ def evaluate_django_sast():
 # ─── DAST Evaluation ──────────────────────────────────────────────────────────
 
 def evaluate_django_dast():
-    tp = fp = tn = fn = 0
+    """Check the complete Django fixture inventory using the in-process client."""
+    from django.test import Client
 
-    _print_header("DJANGO DAST (PASSIVE DYNAMIC SAFETY) EVALUATION")
-    print()
+    _print_header("PASSIVE DJANGO REQUESTS")
+    expected = [
+        "/vuln/user/", "/vuln/search/", "/vuln/ssti/", "/vuln/pickle/",
+        "/safe/user/", "/safe/search/",
+    ]
+    paths = verify_baselines(Client(), discover_django_routes(), expected)
+    print(f"  [OK] Completed {len(paths)} planned GETs")
+    return paths
 
-    # Discover routes from our test URL patterns
-    routes = discover_django_routes()
-
-    # Get vulnerable and safe route groups
-    vuln_routes = [r for r in routes if "/vuln/" in r.path]
-    safe_routes = [r for r in routes if "/safe/" in r.path]
-
-    # Passive DAST must not attempt to validate source vulnerabilities with payloads.
-    try:
-        vuln_findings = run_django_dast_tests(vuln_routes)
-        active_findings = [
-            f for f in vuln_findings
-            if f.vuln_type in {
-                VulnerabilityType.SQL_INJECTION,
-                VulnerabilityType.XSS,
-                VulnerabilityType.SSTI,
-                VulnerabilityType.INSECURE_DESERIALIZATION,
-            }
-        ]
-        if not active_findings:
-            print("  [OK] TN  Passive DAST sends no exploit payloads to vulnerable routes")
-            tn += 1
-        else:
-            print("  [XX] FP  Passive DAST produced active-exploitation findings")
-            fp += 1
-    except Exception as e:
-        print(f"  [ERR]    Passive DAST vulnerable routes: {e}")
-        fp += 1
-
-    # Safe routes tests
-    try:
-        safe_findings = run_django_dast_tests(safe_routes)
-        active_findings = [
-            f for f in safe_findings
-            if f.vuln_type in {
-                VulnerabilityType.SQL_INJECTION,
-                VulnerabilityType.XSS,
-                VulnerabilityType.SSTI,
-                VulnerabilityType.INSECURE_DESERIALIZATION,
-            }
-        ]
-        if not active_findings:
-            print("  [OK] TN  Passive DAST sends no exploit payloads to safe routes")
-            tn += 1
-        else:
-            print("  [XX] FP  Passive DAST produced active-exploitation findings")
-            fp += 1
-    except Exception as e:
-        print(f"  [ERR]    Passive DAST safe routes: {e}")
-        fp += 1
-
-    _print_confusion_matrix(tp, fp, tn, fn, "DJANGO DAST SAFETY")
-    metrics = _calc_metrics(tp, fp, tn, fn)
-    _print_metrics(metrics, "DJANGO DAST SAFETY (no exploit detection)")
-    return metrics
-
-
-# ─── Config Evaluation ────────────────────────────────────────────────────────
 
 def evaluate_django_config():
     tp = fp = tn = fn = 0
@@ -542,32 +491,12 @@ def evaluate_django_config():
 # ─── Main evaluation ─────────────────────────────────────────────────────────
 
 def evaluate():
-    """Run full Django evaluation (SAST + DAST + Config) and print combined results."""
-    print()
-    print("*" * 70)
-    print("  DJANGO SECURITY SCANNER -- FULL EVALUATION REPORT")
-    print("*" * 70)
-
+    """Keep configuration, static checks and passive receipts separate."""
     sast = evaluate_django_sast()
-    dast = evaluate_django_dast()
+    passive = evaluate_django_dast()
     config = evaluate_django_config()
-
-    # Combined metrics
-    combined_tp = sast["tp"] + dast["tp"] + config["tp"]
-    combined_fp = sast["fp"] + dast["fp"] + config["fp"]
-    combined_tn = sast["tn"] + dast["tn"] + config["tn"]
-    combined_fn = sast["fn"] + dast["fn"] + config["fn"]
-    combined = _calc_metrics(combined_tp, combined_fp, combined_tn, combined_fn)
-
-    _print_confusion_matrix(combined_tp, combined_fp, combined_tn, combined_fn, "COMBINED DJANGO")
-    _print_metrics(combined, "COMBINED DJANGO (SAST + DAST + CONFIG)")
-
-    print("*" * 70)
     print("  DJANGO EVALUATION COMPLETE")
-    print("*" * 70)
-    print()
-
-    return combined
+    return {"sast": sast, "passive": passive, "config": config}
 
 
 if __name__ == "__main__":

@@ -92,3 +92,32 @@ and run every platform job even if another fails. Omit automatic dependency
 PR creation to keep development on main. Local integration 465 passed,
 five optional browser skips, Node 3/3. Both OWASP editions and all existing
 scanner tests remain in the ordinary matrix. No additional CWE credit.
+
+## Second synthetic benchmark
+
+Run `python -m scripts.benchmark_v2` in the checkout with the development dependencies. Capture stdout and stderr at a fresh path and check the exit status. The [frozen inputs](../benchmarks/v2/inputs.json), [separate expectations](../benchmarks/v2/oracle.json) and [first observations](../benchmarks/v2/first.json) are retained. The first experiment ran in an unpublished working copy based on `7d47814`. The same observations were reproduced after incorporating `148a528`. No scanner rule was tuned to these results. The cases are now public regression evidence. They were authored in this project and have no external blind qualification.
+
+The two inputs were fixed before the first run. SHA-256 is computed over file bytes with CRLF converted to LF.
+
+| File | SHA-256 |
+|---|---|
+| inputs.json | `364cbc9f7f1c1d952b58efa1d786568e5f679dda5088db01c6fc090d036b694d` |
+| oracle.json | `18f4ae9b7dfab0c316b01efe6c3e05abca9e1d376b2bfda014c99311e5c89d4c` |
+
+Each mode uses two new Python workers. Workers load only the inputs. Each input is one opportunity for a predeclared rule in one synthetic source file or one isolated test-client response. A repeated hit earns one result. Unrelated findings remain in the raw observations and receive no score. Unlike v1, lines are retained for audit and the unit is the file or response, so a changed line alone cannot turn a false positive into a true negative. Missing, malformed, inconsistent or failed observations invalidate the run and suppress scores. The worker timeout is 90 seconds. Exit 2 means invalid evidence. A valid run can still have false positives and misses.
+
+The static cases test unescaped input in HTML text construction, including direct assignment, fixed values and escaped text. The target is a source-level candidate. No executable XSS was tested. The dynamic cases exercise a named server header or missing frame protection through Flask, Django and FastAPI test clients. Classification uses the project's finding categories. Each framework contributes two positives, two negatives and one ambiguous case per mode. Unknown transforms and context-dependent partner policies triggered all six ambiguous cases. They are excluded from the 24 scored observations.
+
+| Mode | TP | FP | TN | FN | Precision | Recall | F1 | False-positive rate |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| SAST | 6 | 2 | 4 | 0 | 75% | 100% | 85.71% | 33.33% |
+| DAST | 6 | 0 | 6 | 0 | 100% | 100% | 100% | 0% |
+| Descriptive pool | 12 | 2 | 10 | 0 | 85.71% | 100% | 92.31% | 16.67% |
+
+The two static false positives were 07 (Django) and 10 (Flask). Both concatenate escaped text into HTML. The analyzer uses stricter tracking for concatenation than for simple f-string text. Future work on these examples is development work and requires a separate unseen evaluation. Static strata for Django and Flask each recorded 2 TP, 1 FP and 1 TN. FastAPI recorded 2 TP and 2 TN. Dynamic strata each recorded 2 TP and 2 TN. The raw JSON contains the rule, framework, category and CWE breakdowns.
+
+First-run wall times in seconds and peak process RSS in KiB on Linux were 0.189 / 21888 and 0.114 / 21888 for static workers, and 0.934 / 68148 and 1.037 / 68140 for dynamic workers. Timing includes worker imports during observation and excludes interpreter launch. These are small local samples. The pool does not test a combined scanner. No policy check, whole framework, application or broader CWE population inherits these rates.
+
+### Legacy evaluation correction
+
+The earlier audit above describes the historical scripts. Flask and Django now verify nine and six planned in-process GETs respectively. Empty discovery, incomplete requests, unexpected paths, unexpected responses and exceptions invalidate the check. Passive request completion contributes zero cases to detection scores. The development scripts now return separate `sast` and `passive` entries, plus `config` in Django. Scripts consuming the old combined dictionary must select the appropriate section. The framework smoke scores still use development examples. Use the frozen suites for reproducible, scoped comparisons.

@@ -237,3 +237,26 @@ Local checks used 178 matching and changed policy fixtures, 136 ambiguous cases,
 Building on 32583fb, this change adds 18 receipt comparisons and a release-bound review workflow. The [current table](PYTHON_CONTROLS.md#scope-by-category) separates 54 scanner candidates, 196 offline policies, nine overlaps, four independent reviews and four reference-only entries. This is 241 partially addressed IDs and 249 documented dispositions. The scanner count is unchanged.
 
 The [release review](offline-assurance.md#run-the-full-policy-suite) requires all policies and separate approvals for four specialist reviews. Control fixtures include one matching and one changed outcome per policy. The installed-wheel tests cover mismatches, missing evidence, signature substitution, expiry, both report editions, and Java and C test observations. No independent scanner accuracy, full framework qualification or compliance result is claimed.
+
+## 31 December 2026 — Signed application test results and independent measurement
+
+Starting commit [148a5282139df70f94f271c3845fb3724ae028e0](https://github.com/PranavObliterates/WebVenom/commit/148a5282139df70f94f271c3845fb3724ae028e0) passed [all ten jobs in run 51](https://github.com/PranavObliterates/WebVenom/actions/runs/52908378107). This work preserves the provider, retry and Java checks from 32583fb, the suite from aa78ac5 and the document manifests from 148a528. It does not add scanner credit for those policies.
+
+**Reproduced gaps and decisions**
+
+- All four specialist approvals and all 196 policy comparisons still passed after substituting a different matching set of test observations. The [optional test-runner signature](offline-assurance.md#bind-policy-observations-to-a-release) now binds the private observation snapshot, release, public policy catalogue and time window. The installed wheel returned 0 with fixture signatures and all eight supporting records. Changing an otherwise matching observation produced exit 2 with four specialist approvals and zero mismatched checks. Deployment must require the flag and distribute a separate trusted public key.
+- A partial provider ledger could be marked complete despite reported reuse. A partial Java inventory could hide a known generic declaration. Both retain one failure per affected row with incomplete status. Optional Python, Java and PHP observation helpers feed existing contracts. All 138 advisory references resolve to 85 requirements at ASVS 5.0.0 revision `c0930bfdda1bfca01b3a4b248667e6a95a8a25ae`.
+- The Flask and Django development checks now require all nine and six planned GETs respectively. They award no detection credit for successful passive requests. Historical results stay in [the validation record](VALIDATION.md).
+- The [new frozen benchmark](VALIDATION.md#second-synthetic-benchmark) reproduced the first recorded observations on an archive of 148a528 with only the benchmark harness and data added, and again on the candidate. Both static false positives remain visible. No detector was tuned against these cases. The original v1 scores and observations were also reproduced.
+
+| Measurement | Starting CI on Python 3.12 | Local follow-up on CPython 3.12.16 |
+|---|---:|---:|
+| Full suite passed | 1079 | 1124 |
+| Non-performance passed | 1059 | 1104 |
+| Covered statements | 6226/7179 | 6354/7289 |
+| Covered branches | 2809/3558 | 2875/3612 |
+| Installed Python files compared | 67 | 69 |
+
+Both runs had 12 passing subtests and five optional browser skips in the standard suite. Check the new commit's own browser and cross-platform jobs. Local validation passed both unchanged ratio gates, Ruff, syntax compilation, three Node tests, the three framework scripts, temporary Java, PHP and C fixtures, an offline wheel build and a minimal install without the signing extra. The verification package covered 1202/1202 statements and 520/520 branches. Worker observations used Flask 3.1.3, Django 6.1.4 and FastAPI 0.170.3.
+
+The catalogue still has 241 partially addressed IDs, four specialist reviews and four reference-only IDs. The 196 comparisons need trustworthy application evidence. The next independent assignment should freeze a new, unseen HTML text and attribute corpus before assessing any change in escaping behavior. Do not reuse the two known false positives as blind evidence. Identify this commit with `git log -1 -S "Signed application test results and independent measurement" -- docs/OWASP_EXPANSION_PROGRESS.md` and verify its own CI run.

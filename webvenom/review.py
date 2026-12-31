@@ -60,11 +60,26 @@ def _load_documents(path):
     return documents
 
 
+def _observation_receipt(path):
+    if path is None:
+        return None
+    record = _read(path)
+    if "signature" in record:
+        record["signature"] = b64decode(record["signature"], validate=True)
+    return record
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Compare offline receipts. No application scan or network access.")
     parser.add_argument("--catalog", action="store_true", help="Print the review plan and policy schemas as JSON.")
     parser.add_argument("--release", type=Path, help="Release file to bind to signed reviews.")
     parser.add_argument("--observations", type=Path, help="JSON object keyed by policy name.")
+    parser.add_argument("--require-signed-observations", action="store_true",
+                        help="Require a verified test-runner signature for this release.")
+    parser.add_argument("--observation-receipt", type=Path,
+                        help="Test-runner signature and validity window in JSON.")
+    parser.add_argument("--observation-key", type=Path,
+                        help="Separately pinned raw 32-byte test-runner public key.")
     parser.add_argument("--reviews", type=Path, help="Signed review JSON keyed by CWE.")
     parser.add_argument("--trusted-keys", type=Path, help="Separate trusted JSON mapping CWE IDs to base64 public keys.")
     parser.add_argument("--review-documents", type=Path,
@@ -85,6 +100,9 @@ def main(argv=None):
             "offline review", _read(args.observations), release=args.release.read_bytes(),
             reviews=_load_reviews(args.reviews), trusted_keys=keys, as_of=int(time.time()),
             review_documents=_load_documents(args.review_documents),
+            observation_receipt=_observation_receipt(args.observation_receipt),
+            observation_key=args.observation_key.read_bytes() if args.observation_key else None,
+            require_signed_observations=args.require_signed_observations,
         )
         if args.json:
             with args.json.open("x", encoding="utf-8") as out:

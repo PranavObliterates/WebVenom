@@ -1,6 +1,6 @@
 """Offline protection contracts for local test observations."""
 
-from .spec import Check, distinct_ids
+from .spec import Check, PartialMismatch, distinct_ids
 
 
 def password_profile(required_profile: str, effective_profile: str, reversible: bool):
@@ -187,6 +187,8 @@ def nonce_accounting(operations: int, unique_key_nonce_pairs: int, complete: boo
     if operations <= 0 or not 0 < unique_key_nonce_pairs <= operations:
         raise ValueError
     if unique_key_nonce_pairs < operations:
+        if not complete:
+            raise PartialMismatch
         return False
     if not complete:
         raise ValueError
@@ -224,10 +226,10 @@ def generator_approval(
 
 
 CHECKS = (
-    Check(323, None, "Require a complete ledger of unique key and nonce pairs across restarts.", nonce_accounting),
-    Check(326, None, "Require a current, unrevoked approval for the effective encryption profile.", encryption_approval),
-    Check(760, None, "Use provider-managed salts without application overrides.", salt_management),
-    Check(1241, None, "Require the approved generator provider and version without fallback.", generator_approval),
+    Check(323, "11.3.4", "Require a complete ledger of unique key and nonce pairs across restarts.", nonce_accounting),
+    Check(326, "11.2.3", "Require a current, unrevoked approval for the effective encryption profile.", encryption_approval),
+    Check(760, "11.4.2", "Use provider-managed salts without application overrides.", salt_management),
+    Check(1241, "11.5.1", "Require the approved generator provider and version without fallback.", generator_approval),
     Check(
         261,
         "11.4.2",

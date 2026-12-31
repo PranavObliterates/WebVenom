@@ -133,3 +133,41 @@ The 2025 reports provide related check states for the following four entries. Th
 | [CWE-391](https://cwe.mitre.org/data/definitions/391.html) | Error handling checks 252, 248, 754 and 755 |
 
 JSON and SARIF include these links in each applicable 2025 catalogue row under `related_checks`. Specialist rows include `document_roles`, `documents_required` and `specialist_review`. Reports omit the signed evidence, document contents and document digests.
+
+## Bind policy observations to a release
+
+The specialist signatures cover their own records. They do not establish which build produced the application test results. For release decisions, require a separate signature from the trusted test runner.
+
+1. Collect policy observations against the exact release. Hold the expected policy and catalogue under independent version control. Make the runner and verifier use the same WebVenom revision.
+2. In the trusted runner call `webvenom.observation_message(release=release_bytes, observations=samples, issued_at=start, expires_at=end)`. Sign the returned bytes externally with the runner's Ed25519 signing key. Keep private keys outside WebVenom.
+3. For the CLI write exactly `issued_at`, `expires_at` and `signature` to the receipt JSON. Encode the signature using standard base64. Distribute the raw 32-byte public key separately and pin it in the verifier. Do not take it from the release or the observation file.
+4. Keep `--require-signed-observations` fixed in the release gate. Also require the independent records with `--review-documents` when the review calls for them.
+
+```bash
+python -m webvenom.review --release release.whl --observations observations.json \
+  --require-signed-observations --observation-receipt runner.json \
+  --observation-key trusted-runner.pub --trusted-keys trust.json \
+  --reviews reviews.json --review-documents records.json --json result.json
+```
+
+In Python, pass `require_signed_observations=True`, `observation_key=public_key_bytes` and `observation_receipt=receipt` to `verify_suite`. Use signature bytes in that dictionary. Accept only a verified signature, complete evidence and zero mismatches. See the [end-to-end tests](../tests/test_observation_signature.py).
+
+| State | Interpretation |
+|---|---|
+| `verified` | Signature valid for this release, catalogue, observations and time window. Check all policy and specialist results separately. |
+| `unsigned` | Backward-compatible review without a runner signature requirement or either signing input. |
+| `missing`, `untrusted`, `invalid`, `out-of-window` | Evidence incomplete. CLI exit 2 takes precedence. Any observed mismatches remain visible for diagnosis. |
+
+Supplying either signing input enables verification. The explicit flag prevents an unsigned fallback if both inputs go missing. A malformed file or key encoding can stop the command before export. JSON uses `observation_signature` and SARIF uses `observationSignature`. Console, HTML and PDF show the state. Reports omit the runner key, signature and input digest.
+
+The v1 message is a JSON array containing the domain string `webvenom:observations:v1`, then three lowercase SHA-256 hex digests of the release bytes, `control_catalog()` and the observation object, followed by integer UTC issuance and expiry times. The validity window includes the start and excludes the end. JSON serialization uses sorted object keys, UTF-8, no ASCII escaping and compact separators. List order is significant. Use string keys and plain JSON values without floats. The verifier evaluates the same private snapshot it checks. A signature establishes binding to the pinned key. It cannot establish the truth or completeness of what the runner measured, prevent replay inside the window or replace revocation controls. The catalogue digest covers public schemas and guidance, not implementation bytes.
+
+## Preserve incomplete inventory findings
+
+For `nonce_accounting`, both aggregate counts must refer to the same observed subset. Set `complete=False` when any required scope is missing. For `java_throws`, use `inventory_complete=False` if any declared method was omitted. A known mismatch remains one evaluated failure even when the inventory is incomplete. JSON and SARIF expose these positions as `partial_failure_rows`, a subset of `failed_rows`. An incomplete inventory with no demonstrated mismatch stays unevaluated.
+
+The Python helpers only translate observations. They never load an application or start an external runtime.
+
+- `handler_scope_row(caught, approved_types)` accepts a resolved exception class or tuple and independently approved qualified names. Pass `BaseException` for a bare handler. Unresolved or malformed types do not earn credit.
+- `java_throws_row(methods, declarations)` compares an independent method inventory with rows containing a `method` ID and a `throws` list of qualified class names. Use distinct IDs including owner and parameter types for overloads. Include empty declarations. Use a batch only when the same broad-type restriction applies across methods. Duplicate method IDs or unknown methods raise a validation error. The resulting policy has one decision per batch.
+- `php_includes_row(approved_files, captured_json)` takes the independently approved paths and a JSON array of actual include paths. The PHP test must canonicalize paths before passing them to Python. See the [real include fixture](../tests/fixtures/controls/includes.php).

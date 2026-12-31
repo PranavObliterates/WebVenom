@@ -315,7 +315,7 @@ def test_review_plan_and_no_scanner_credit():
     catalog = control_catalog()
     assert {r["name"] for r in catalog} == CASES.keys()
     assert len(set(r["rule_id"] for r in catalog)) == len(CASES)
-    assert sum(r["asvs"] is not None for r in catalog) == 134
+    assert sum(r["asvs"] is not None for r in catalog) == 138
     for item in catalog:
         assert item["fields"].keys() == CASES[item["name"]][1].keys()
     catalog[0]["fields"].clear()

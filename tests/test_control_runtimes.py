@@ -7,7 +7,7 @@ import subprocess
 
 import pytest
 
-from webvenom import verify_controls
+from webvenom import php_includes_row, verify_controls
 
 FIXTURES = Path(__file__).parent / "fixtures" / "controls"
 
@@ -55,10 +55,7 @@ def test_php_included_files():
         "synthetic",
         {
             "php_includes": [
-                {
-                    "approved_files": [str((FIXTURES / name).resolve())],
-                    "included_files": actual,
-                }
+                php_includes_row([str((FIXTURES / name).resolve())], output)
                 for name in ("label.php", "includes.php")
             ]
         },

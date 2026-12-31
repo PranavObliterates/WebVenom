@@ -143,15 +143,20 @@ def _review_status(cwe, receipt, key, release_sha256, as_of, documents):
 
 
 def verify_suite(app_name, observations, *, release: bytes, as_of: int,
-                 reviews=None, trusted_keys=None, review_documents=None):
+                 reviews=None, trusted_keys=None, review_documents=None,
+                 observation_receipt=None, observation_key=None,
+                 require_signed_observations=False):
     """Require every offline policy and four release-specific independent reviews.
 
     Supply keys from a separately maintained trust store, keyed by CWE. No
     trust is inferred from evidence. Omitted policies remain incomplete.
     Passing review_documents (even an empty mapping) requires manifest-backed
     approval for all four specialist reviews. Never supply a key from a review.
+    Require signed observations to reject a missing test-runner receipt.
+    Either signing argument also enables verification without a fallback.
     """
     import hashlib
+    from .attestation import check_observations
     from security_scanner.verification import control_catalog, verify_controls
     from security_scanner.verification.review import SPECIALIST
 
@@ -163,8 +168,17 @@ def verify_suite(app_name, observations, *, release: bytes, as_of: int,
     for entries in (reviews, trusted_keys, {} if review_documents is None else review_documents):
         if type(entries) is not dict or set(entries).difference(required):
             raise ValueError("Supply specialist entries keyed by CWE")
-    result = verify_controls(app_name, observations, required=[c["name"] for c in control_catalog()])
-    result.release_sha256 = hashlib.sha256(release).hexdigest()
+    digest = hashlib.sha256(release).hexdigest()
+    snapshot, status = check_observations(
+        observations, digest, as_of, observation_receipt, observation_key,
+        require_signed_observations,
+    )
+    result = verify_controls(app_name, snapshot, required=[c["name"] for c in control_catalog()])
+    result.release_sha256 = digest
+    result.observation_signature = status
+    if status not in ("verified", "unsigned"):
+        result.incomplete = True
+        result.warnings.append(f"Observation signature required ({status})")
     result.review_documents_required = review_documents is not None
     result.specialist_reviews = tuple(
         (cwe, _review_status(cwe, reviews.get(cwe), trusted_keys.get(cwe),

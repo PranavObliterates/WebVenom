@@ -5,6 +5,10 @@ from inspect import signature
 from typing import Callable
 
 
+class PartialMismatch(ValueError):
+    """The observed subset establishes a mismatch despite missing evidence."""
+
+
 @dataclass(frozen=True)
 class Check:
     cwe: int

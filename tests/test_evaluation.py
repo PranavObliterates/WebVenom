@@ -35,38 +35,19 @@ class TestSASTEvaluation:
 
 
 class TestDASTEvaluation:
+    def test_exact_passive_receipts(self):
+        completed = evaluate_dast()
+        assert completed == {
+            "vulnerable": ["/", "/pickle", "/profile", "/search", "/ssti", "/user"],
+            "safe": ["/", "/search", "/user"],
+        }
 
-    def test_dast_evaluation_runs(self):
-        """DAST evaluation should complete without errors."""
-        metrics = evaluate_dast()
-        assert metrics is not None
-        assert "accuracy" in metrics
-
-    def test_dast_accuracy_above_threshold(self):
-        """DAST accuracy should be at least 50%."""
-        metrics = evaluate_dast()
-        assert metrics["accuracy"] >= 50.0, (
-            f"DAST accuracy is {metrics['accuracy']:.1f}%, expected >= 50%"
-        )
-
-
-class TestCombinedEvaluation:
-
-    def test_combined_evaluation_runs(self):
-        """Combined SAST+DAST evaluation should complete without errors."""
-        metrics = evaluate()
-        assert metrics is not None
-        assert "accuracy" in metrics
-        assert "precision" in metrics
-        assert "recall" in metrics
-        assert "f1" in metrics
-
-    def test_combined_accuracy_above_threshold(self):
-        """Combined accuracy should be at least 60%."""
-        metrics = evaluate()
-        assert metrics["accuracy"] >= 60.0, (
-            f"Combined accuracy is {metrics['accuracy']:.1f}%, expected >= 60%"
-        )
+    def test_passive_results_cannot_inflate_static_scores(self):
+        report = evaluate()
+        assert set(report) == {"sast", "passive"}
+        assert report["sast"] == evaluate_sast()
+        assert report["passive"] == evaluate_dast()
+        assert report["sast"]["accuracy"] >= 60.0
 
 
 class TestRunAnalyzer:

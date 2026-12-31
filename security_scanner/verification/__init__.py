@@ -10,6 +10,7 @@ from ..models.owasp2025_cwes import CWE_CATEGORY
 from ..models.scan_result import ControlOutcome, ScanResult
 from .checks import CHECKS
 from .receipts import protection_outcome
+from .spec import PartialMismatch
 
 _BY_NAME = {check.key: check for check in CHECKS}
 _DEFAULTS = {
@@ -64,7 +65,7 @@ def _valid(value, kind):
 
 def _evaluate(check, samples):
     """Never turn missing data into a success or count duplicate rows twice."""
-    bad, missing, seen = [], [], set()
+    bad, missing, partial, seen = [], [], [], set()
     fields = check.fields
     if type(samples) is not list or not samples:
         return ControlOutcome(check.key, 0, (), ())
@@ -87,10 +88,14 @@ def _evaluate(check, samples):
         try:
             if not check.predicate(**row):
                 bad.append(index)
+        except PartialMismatch:
+            bad.append(index)
+            partial.append(index)
         except ValueError:
             missing.append(index)
     return ControlOutcome(
-        check.key, len(samples) - len(missing), tuple(bad), tuple(missing)
+        check.key, len(samples) - len(missing), tuple(bad), tuple(missing),
+        partial_failures=tuple(partial),
     )
 
 

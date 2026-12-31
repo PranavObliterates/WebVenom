@@ -7,7 +7,9 @@ pip install -e ".[dev]"
 pytest
 ```
 
-Run the framework accuracy and safety evaluation scripts:
+Run `python -m scripts.benchmark_v2` for [30 synthetic cases and scoped metrics](VALIDATION.md#second-synthetic-benchmark). The earlier `python -m scripts.benchmark` pilot is preserved separately.
+
+Run the framework development checks. Flask and Django return request receipts separately from their static smoke metrics:
 
 ```bash
 python -m scripts.evaluate_flask
