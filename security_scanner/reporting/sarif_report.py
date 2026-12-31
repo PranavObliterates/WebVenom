@@ -6,6 +6,7 @@ import json
 from typing import Dict, Any
 from ..models.scan_result import ScanResult
 from ..verification.evidence import control_evidence, control_summary
+from .fingerprint import finding_fingerprint
 from .privacy import redacted_result
 from ..models.owasp import category_summary, category_for, finding_subtype, coverage_matrix, cwe_coverage, classification_basis
 from ..models.finding import Severity
@@ -60,6 +61,7 @@ def generate_sarif_report(result: ScanResult) -> Dict[str, Any]:
 
         append_result({
             "ruleId": rule_id,
+            "partialFingerprints": {"webvenom/v1": finding_fingerprint(f)},
             "level": _SARIF_LEVEL_MAP.get(f.severity, "warning"),
             "message": {
                 "text": f"{f.explanation}\nRemediation: {f.fix_recommendation}"
@@ -116,6 +118,7 @@ def generate_sarif_report(result: ScanResult) -> Dict[str, Any]:
                                "controlResults": control_evidence(result),
                                "releaseSha256": result.release_sha256,
                                "observationSignature": result.observation_signature,
+                               "reviewDocumentsRequired": result.review_documents_required,
                                "specialistReviews": dict(result.specialist_reviews),
                                "controlSummary": control_summary(result),
                                "warnings": result.warnings},

@@ -1,0 +1,326 @@
+{
+  "rules": {
+    "html": [
+      "WV-XSS-HTML-CONSTRUCTION",
+      "CWE-79",
+      "A05",
+      "potential"
+    ],
+    "frame": [
+      "WV-HEADER-X-FRAME-OPTIONS",
+      "CWE-693",
+      "A06",
+      "potential"
+    ],
+    "banner": [
+      "PYSEC-DAST-004",
+      "CWE-200",
+      "A01",
+      "confirmed"
+    ]
+  },
+  "units": {
+    "01": [
+      "html",
+      "positive"
+    ],
+    "02": [
+      "html",
+      "negative"
+    ],
+    "03": [
+      "html",
+      "positive"
+    ],
+    "04": [
+      "html",
+      "negative"
+    ],
+    "05": [
+      "html",
+      "positive"
+    ],
+    "06": [
+      "html",
+      "negative"
+    ],
+    "07": [
+      "html",
+      "negative"
+    ],
+    "08": [
+      "html",
+      "positive"
+    ],
+    "09": [
+      "html",
+      "negative"
+    ],
+    "10": [
+      "html",
+      "positive"
+    ],
+    "11": [
+      "html",
+      "ambiguous"
+    ],
+    "12": [
+      "html",
+      "ambiguous"
+    ],
+    "13": [
+      "frame",
+      "positive"
+    ],
+    "14": [
+      "frame",
+      "negative"
+    ],
+    "15": [
+      "frame",
+      "positive"
+    ],
+    "16": [
+      "frame",
+      "negative"
+    ],
+    "17": [
+      "frame",
+      "ambiguous"
+    ],
+    "18": [
+      "banner",
+      "positive"
+    ],
+    "19": [
+      "banner",
+      "negative"
+    ],
+    "20": [
+      "banner",
+      "ambiguous"
+    ],
+    "21": [
+      "html",
+      "positive"
+    ],
+    "22": [
+      "html",
+      "negative"
+    ],
+    "23": [
+      "html",
+      "positive"
+    ],
+    "24": [
+      "html",
+      "negative"
+    ],
+    "25": [
+      "html",
+      "positive"
+    ],
+    "26": [
+      "html",
+      "negative"
+    ],
+    "27": [
+      "html",
+      "negative"
+    ],
+    "28": [
+      "html",
+      "positive"
+    ],
+    "29": [
+      "html",
+      "negative"
+    ],
+    "30": [
+      "html",
+      "positive"
+    ],
+    "31": [
+      "html",
+      "ambiguous"
+    ],
+    "32": [
+      "html",
+      "ambiguous"
+    ],
+    "33": [
+      "frame",
+      "positive"
+    ],
+    "34": [
+      "frame",
+      "negative"
+    ],
+    "35": [
+      "frame",
+      "positive"
+    ],
+    "36": [
+      "frame",
+      "negative"
+    ],
+    "37": [
+      "frame",
+      "ambiguous"
+    ],
+    "38": [
+      "banner",
+      "positive"
+    ],
+    "39": [
+      "banner",
+      "negative"
+    ],
+    "40": [
+      "banner",
+      "ambiguous"
+    ],
+    "41": [
+      "html",
+      "positive"
+    ],
+    "42": [
+      "html",
+      "negative"
+    ],
+    "43": [
+      "html",
+      "positive"
+    ],
+    "44": [
+      "html",
+      "negative"
+    ],
+    "45": [
+      "html",
+      "positive"
+    ],
+    "46": [
+      "html",
+      "negative"
+    ],
+    "47": [
+      "html",
+      "negative"
+    ],
+    "48": [
+      "html",
+      "positive"
+    ],
+    "49": [
+      "html",
+      "negative"
+    ],
+    "50": [
+      "html",
+      "positive"
+    ],
+    "51": [
+      "html",
+      "ambiguous"
+    ],
+    "52": [
+      "html",
+      "ambiguous"
+    ],
+    "53": [
+      "frame",
+      "positive"
+    ],
+    "54": [
+      "frame",
+      "negative"
+    ],
+    "55": [
+      "frame",
+      "positive"
+    ],
+    "56": [
+      "frame",
+      "negative"
+    ],
+    "57": [
+      "frame",
+      "ambiguous"
+    ],
+    "58": [
+      "banner",
+      "positive"
+    ],
+    "59": [
+      "banner",
+      "negative"
+    ],
+    "60": [
+      "banner",
+      "ambiguous"
+    ]
+  },
+  "contexts": {
+    "01": "html",
+    "02": "aliased encoder",
+    "03": "overwrite encoded value",
+    "04": "overwrite with constant",
+    "05": "local identity shadows encoder",
+    "06": "text response",
+    "07": "JSON response",
+    "08": "unencoded copy",
+    "09": "encoded copy",
+    "10": "shadowed name assigned identity",
+    "11": "unknown formatter",
+    "12": "unknown response type",
+    "13": "no frame policy",
+    "14": "mixed case field",
+    "15": "report only",
+    "16": "enforced directive",
+    "17": "partner policy",
+    "18": "versioned product",
+    "19": "no server field",
+    "20": "unversioned product",
+    "21": "html",
+    "22": "aliased encoder",
+    "23": "overwrite encoded value",
+    "24": "overwrite with constant",
+    "25": "local identity shadows encoder",
+    "26": "text response",
+    "27": "JSON response",
+    "28": "unencoded copy",
+    "29": "encoded copy",
+    "30": "shadowed name assigned identity",
+    "31": "unknown formatter",
+    "32": "unknown response type",
+    "33": "no frame policy",
+    "34": "mixed case field",
+    "35": "report only",
+    "36": "enforced directive",
+    "37": "partner policy",
+    "38": "versioned product",
+    "39": "no server field",
+    "40": "unversioned product",
+    "41": "html",
+    "42": "aliased encoder",
+    "43": "overwrite encoded value",
+    "44": "overwrite with constant",
+    "45": "local identity shadows encoder",
+    "46": "text response",
+    "47": "JSON response",
+    "48": "unencoded copy",
+    "49": "encoded copy",
+    "50": "shadowed name assigned identity",
+    "51": "unknown formatter",
+    "52": "unknown response type",
+    "53": "no frame policy",
+    "54": "mixed case field",
+    "55": "report only",
+    "56": "enforced directive",
+    "57": "partner policy",
+    "58": "versioned product",
+    "59": "no server field",
+    "60": "unversioned product"
+  }
+}

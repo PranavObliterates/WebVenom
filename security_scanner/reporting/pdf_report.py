@@ -12,6 +12,7 @@ from typing import Optional, Any, Dict
 
 from ..models.scan_result import ScanResult
 from ..verification.evidence import control_overview, evidence_lines, review_lines
+from .fingerprint import finding_fingerprint
 from .privacy import redacted_result, redact_text
 from ..models.owasp import category_summary, category_for, finding_subtype, coverage_matrix, cwe_coverage_summary, cwe_coverage, classification_basis
 from ..models.finding import Severity
@@ -465,6 +466,7 @@ def _build_findings(
             Paragraph(header, s.h2),
             loc_row,
             evidence,
+            Paragraph(f"<b>Fingerprint:</b> {finding_fingerprint(f)}", s.body_sm),
         ]))
         append_story(Spacer(1, 5))
 

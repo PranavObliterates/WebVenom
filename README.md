@@ -14,7 +14,7 @@ In-process DAST runs benign baseline requests by default, and `scan-url` restric
 
 [Installation](docs/install.md) · [Architecture](docs/architecture.md) · [Evaluation and limitations](docs/evaluation.md) · [Offline dashboard](docs/review.html) · [Changelog](CHANGELOG.md)
 
-Open `docs/review.html` from a local checkout to compare two JSON exports without uploading them.
+Open `docs/review.html` from a local checkout to compare two JSON exports without uploading them. [Finding fingerprints and comparison limits](docs/evaluation.md#offline-comparison) explain how to track changes across formats and compare policy scope.
 
 **Contents:** [OWASP Coverage](#owasp-coverage) · [Installation](#installation) · [Architecture](#architecture) · [Usage](#usage) · [Optional AI Remediation](#optional-ai-remediation) · [Remote DAST](#remote-dast) · [Tests & Evaluation](#tests--evaluation) · [Repository Layout](#repository-layout) · [License](#license)
 
@@ -339,6 +339,8 @@ Install development dependencies and run the test suite from the repository root
 pip install -e ".[dev]"
 pytest
 ```
+
+The [response context benchmark](docs/VALIDATION.md#response-context-benchmark) adds 60 synthetic observations across Django, Flask and FastAPI. Run `python -m scripts.benchmark_v4`. Six plain-text or JSON responses were flagged in the 30 scored static cases. The bounded header checks matched all 18 scored dynamic cases. Twelve ambiguous cases are reported separately.
 
 For [HTML output validation](docs/VALIDATION.md#html-construction-benchmark), run `python -m scripts.benchmark_v3`. On the same 48 scored synthetic cases, false positives fell from 18 to zero while all 27 positive cases remained flagged. Six uncertain cases are reported separately. These results concern one static HTML construction rule. They establish neither browser execution nor application-wide accuracy.
 

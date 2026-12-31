@@ -171,3 +171,20 @@ The Python helpers only translate observations. They never load an application o
 - `handler_scope_row(caught, approved_types)` accepts a resolved exception class or tuple and independently approved qualified names. Pass `BaseException` for a bare handler. Unresolved or malformed types do not earn credit.
 - `java_throws_row(methods, declarations)` compares an independent method inventory with rows containing a `method` ID and a `throws` list of qualified class names. Use distinct IDs including owner and parameter types for overloads. Include empty declarations. Use a batch only when the same broad-type restriction applies across methods. Duplicate method IDs or unknown methods raise a validation error. The resulting policy has one decision per batch.
 - `php_includes_row(approved_files, captured_json)` takes the independently approved paths and a JSON array of actual include paths. The PHP test must canonicalize paths before passing them to Python. See the [real include fixture](../tests/fixtures/controls/includes.php).
+
+## Release review procedure
+
+1. Fix the release bytes, policy catalogue, trusted runner key and separate reviewer keys before collecting observations. Ask each owner to record expected case IDs and supported platforms. Keep this inventory outside the observation batch so an omitted case is detectable.
+2. Exercise each applicable policy with a matching decision, a conflicting decision and an unavailable record. Reconcile the receipts against independent readback where available. Check the case identities even when counts agree. For integrations, collect observations from the actual component runtime and record its version.
+3. Use the role pairs below for the remaining specialist work. Record the assessed release, reviewer, coverage, omissions, decision and expiry. Keep underlying materials private. Have the reviewer sign the manifest described above, then require both signed observations and review documents for the release decision.
+4. Treat missing, stale, untrusted or inconsistent evidence as incomplete. A valid signature over whitespace alone cannot approve a review. A signed rejection still blocks approval. A well-formed signature authenticates the bytes under the supplied trust key. The owner must establish reviewer independence and adequacy of the records.
+5. Reconcile all four reference entries through their listed related checks. Leave each reference unscored. Reassess affected evidence whenever the release, configuration, platform or trust policy changes.
+
+| Review | Independent action and evidence to retain |
+|---|---|
+| CWE-331 | Match every deployed platform and provider version to its applicable independent assurance report. Record uncovered environments and escalate exceptions to the provider. |
+| CWE-342 | Reconcile the provider version record with an independent lifecycle review covering initialization, process restarts and state management on each declared platform. Retain the decision without recording generated values. |
+| CWE-506 | Match the build record to the approved source revision and release digest. Require a second reviewer to account for generated files, build steps and bundled dependencies. Record unexplained differences. |
+| CWE-509 | Compare the release inventory with the endpoint team's independent records for each approved installation environment. Obtain a disposition for each unexplained artifact and record gaps in endpoint visibility. |
+
+The review CLI checks all destinations and renders all requested reports before creating the first file. Use new output paths. Exclusive creation prevents overwrites. A later disk failure or concurrent writer can still leave a partial set of files, so verify the exit code and the expected output inventory.

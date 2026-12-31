@@ -3,6 +3,7 @@ import json
 from datetime import datetime
 from ..models.scan_result import ScanResult
 from ..verification.evidence import control_evidence, control_summary
+from .fingerprint import finding_fingerprint
 from .privacy import redacted_result
 from ..models.owasp import category_summary, category_for, finding_subtype, coverage_matrix, cwe_coverage, classification_basis
 from ..models.finding import Severity
@@ -31,6 +32,7 @@ def generate_json_report(result: ScanResult) -> str:
         vuln_val = finding.vuln_type.value
         append_finding({
             "type": vuln_val,
+            "fingerprint": finding_fingerprint(finding),
             "subtype": finding_subtype(finding),
             "owasp_category": category_for(finding, result.owasp_edition),
             "classification_basis": classification_basis(finding, result.owasp_edition),
@@ -64,6 +66,7 @@ def generate_json_report(result: ScanResult) -> str:
         "control_results": control_evidence(result),
         "release_sha256": result.release_sha256,
         "observation_signature": result.observation_signature,
+        "review_documents_required": result.review_documents_required,
         "specialist_reviews": dict(result.specialist_reviews),
         "control_summary": control_summary(result),
         "category_summary": category_summary(result, matrix=matrix),

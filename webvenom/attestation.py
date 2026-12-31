@@ -13,12 +13,19 @@ def _json(value):
 
 
 def _snapshot(value):
+    try:
+        return _copy_json(value)
+    except RecursionError:
+        raise ValueError("Expected a finite JSON tree within the recursion limit") from None
+
+
+def _copy_json(value):
     # Reject implicit key conversion, tuples, floats and custom objects. The
     # signed tree must be the same plain JSON data that the policies evaluate.
     if type(value) is dict and all(type(key) is str for key in value):
-        return {key: _snapshot(item) for key, item in value.items()}
+        return {key: _copy_json(item) for key, item in value.items()}
     if type(value) is list:
-        return [_snapshot(item) for item in value]
+        return [_copy_json(item) for item in value]
     if type(value) in (str, int, bool) or value is None:
         return value
     raise ValueError("Signed observations require plain JSON values and string keys")

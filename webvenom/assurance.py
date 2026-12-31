@@ -130,6 +130,8 @@ def _review_status(cwe, receipt, key, release_sha256, as_of, documents):
     # A signed rejection remains a rejection even if evidence files are missing.
     if receipt["decision"] == "rejected":
         return "rejected"
+    if not evidence.strip():
+        return "invalid"
     if documents is not None or evidence.startswith(_DOCUMENT_PREFIX):
         if documents is None or cwe not in documents:
             return "documents-required"

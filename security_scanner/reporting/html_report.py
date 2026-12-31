@@ -4,6 +4,7 @@ from datetime import datetime
 from typing import List, Optional
 from ..models.scan_result import ScanResult
 from ..verification.evidence import control_overview, evidence_lines, review_lines
+from .fingerprint import finding_fingerprint
 from .privacy import redacted_result
 from ..models.owasp import category_summary, category_for, finding_subtype, coverage_matrix, cwe_coverage, cwe_coverage_summary, classification_basis
 
@@ -377,6 +378,7 @@ def _build_html_parts(result: ScanResult) -> List[str]:
             '\n            </div>'
             f'\n            <h3 class="finding-title">{esc(vuln_val)}</h3>'
             '\n            <div class="finding-meta">'
+            f'\n                <span><strong>Fingerprint:</strong> <code>{finding_fingerprint(finding)}</code></span>'
             f'\n                <span><strong>Rule:</strong> <code>{esc(finding.rule_id or vuln_val)}</code></span>'
             f'\n                <span><strong>Status:</strong> {esc(finding.status)}</span>'
             f'\n                <span><strong>Confidence:</strong> {esc(finding.confidence)}</span>'

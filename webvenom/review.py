@@ -1,6 +1,7 @@
 """Run the offline review with python -m webvenom.review. No target is loaded."""
 import argparse
 from base64 import b64decode
+from io import BytesIO
 import json
 from pathlib import Path
 import sys
@@ -69,6 +70,32 @@ def _observation_receipt(path):
     return record
 
 
+def _write_reports(args, result):
+    # Check all destinations and render all requested formats before writing.
+    # Exclusive creation still protects against races after the preflight.
+    paths = [p for p in (args.json, args.html, args.sarif, args.pdf) if p is not None]
+    if any(p.is_symlink() or p.exists() for p in paths):
+        raise FileExistsError
+    if any(not p.parent.is_dir() for p in paths):
+        raise FileNotFoundError
+    if len({p.resolve() for p in paths}) != len(paths):
+        raise FileExistsError
+    outputs = {}
+    if args.json:
+        outputs[args.json] = generate_json_report(result).encode("utf-8")
+    if args.html:
+        outputs[args.html] = generate_html_report(result).encode("utf-8")
+    if args.sarif:
+        outputs[args.sarif] = json.dumps(generate_sarif_report(result)).encode("utf-8")
+    if args.pdf:
+        buffer = BytesIO()
+        save_pdf_report(result, buffer, offline=True)
+        outputs[args.pdf] = buffer.getvalue()
+    for path, content in outputs.items():
+        with path.open("xb") as out:
+            out.write(content)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Compare offline receipts. No application scan or network access.")
     parser.add_argument("--catalog", action="store_true", help="Print the review plan and policy schemas as JSON.")
@@ -104,18 +131,7 @@ def main(argv=None):
             observation_key=args.observation_key.read_bytes() if args.observation_key else None,
             require_signed_observations=args.require_signed_observations,
         )
-        if args.json:
-            with args.json.open("x", encoding="utf-8") as out:
-                out.write(generate_json_report(result))
-        if args.html:
-            with args.html.open("x", encoding="utf-8") as out:
-                out.write(generate_html_report(result))
-        if args.sarif:
-            with args.sarif.open("x", encoding="utf-8") as out:
-                json.dump(generate_sarif_report(result), out)
-        if args.pdf:
-            with args.pdf.open("xb") as out:
-                save_pdf_report(result, out, offline=True)
+        _write_reports(args, result)
     except FileExistsError:
         print("Output already exists. Choose new report paths.", file=sys.stderr)
         return 2

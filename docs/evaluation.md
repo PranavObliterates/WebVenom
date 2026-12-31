@@ -29,4 +29,8 @@ CI checks separate measured line and branch floors on Linux. See [the frozen pil
 
 ## Offline comparison
 
-Open review.html locally and select two JSON exports. Use identical project roots, filters and settings. Matching uses rule, source, file, line, endpoint, severity and subtype with duplicate counts preserved. Line shifts or severity changes can appear as removal and addition. Unchanged means the matching fields agree. Verify fixes separately.
+Open [review.html](review.html) locally and select complete JSON exports from the same project, edition, modes, root, filters and policy scope. The comparison checks selected control identities, evaluated counts, readback totals and signature and document requirements. A scope mismatch stops the comparison. Equal counts cannot prove equal test inputs. Compare your private inventory separately.
+
+JSON findings expose a versioned `fingerprint`. SARIF stores the same value under `partialFingerprints["webvenom/v1"]`. HTML and PDF print it. The identifier uses the first 128 bits of SHA-256 over the redacted rule, source, CWE, subtype, slash-normalized file, line and endpoint without query or fragment. It omits grades, explanations, code, advice and timestamps. It is a project-local correlation hint. A moved line or different checkout root can change it. Different requests at one location may share a key. Continue treating reports as private.
+
+The dashboard preserves duplicate counts, matches exact grades first and labels a change in severity, confidence or status as **Changed**. It also checks location fields and uses structural matching when comparing older reports without fingerprints. **Unchanged** refers to those fields alone. **No longer reported** requires separate verification before closing a remediation task.

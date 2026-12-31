@@ -69,3 +69,84 @@ def test_ai_suggestion_is_parse_only_and_invalid_code_is_withheld(monkeypatch, t
     result = ai_advisor.generate_per_finding_analysis(result.findings, result.app_name, api_key="synthetic-key")
     assert result[0]["validation"] == "withheld: invalid Python syntax"
     assert not result[0]["fixed_code"]
+
+
+def test_advice_limit_checked_before_key_lookup(monkeypatch):
+    import pytest
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("Unexpected key lookup")
+
+    monkeypatch.setattr(ai_advisor, "get_session_api_key", forbidden)
+    _, report = sample()
+    for limit in (-1, False, 1.5, "5", None):
+        with pytest.raises(ValueError, match="advice limit"):
+            ai_advisor.generate_per_finding_analysis(report.findings, "offline", max_findings=limit)
+    assert ai_advisor.generate_per_finding_analysis(report.findings, "offline", max_findings=0) == {}
+
+
+def test_advice_stops_at_the_requested_number_of_eligible_rows(monkeypatch):
+    _, report = sample()
+    (finding,) = report.findings
+    calls = []
+
+    def observations():
+        yield replace(finding, severity=Severity.INFO)
+        yield finding
+        raise AssertionError("Read past requested limit")
+
+    monkeypatch.setattr(ai_advisor, "_call_gemini", lambda *a, **kw: calls.append(a) or "")
+    result = ai_advisor.generate_per_finding_analysis(
+        observations(), "local", api_key="synthetic", max_findings=1
+    )
+    assert list(result) == [1] and len(calls) == 1
+
+
+def test_invalid_summary_counts_stay_local(monkeypatch):
+    _, report = sample()
+    calls = []
+    monkeypatch.setattr(ai_advisor, "_call_gemini", lambda *a, **kw: calls.append(a) or "")
+    for change in (dict(routes_scanned="private"), dict(routes_tested=True),
+                   dict(routes_tested=-1), dict(scan_duration_seconds=float("nan")),
+                   dict(scan_duration_seconds=float("inf")), dict(scan_duration_seconds="private")):
+        assert ai_advisor.generate_ai_security_summary(replace(report, **change), api_key="synthetic")
+    assert calls == []
+
+
+def test_sdk_response_error_never_resends_advice(monkeypatch):
+    import sys
+    from types import SimpleNamespace
+    import urllib.request
+    from unittest.mock import Mock
+
+    send = Mock(side_effect=AttributeError("synthetic response failure"))
+    client = SimpleNamespace(models=SimpleNamespace(generate_content=send))
+    monkeypatch.setitem(sys.modules, "google", SimpleNamespace(genai=SimpleNamespace(Client=lambda **kw: client)))
+    second = Mock()
+    monkeypatch.setattr(urllib.request, "build_opener", second)
+    monkeypatch.setattr(urllib.request, "urlopen", second)
+    _, report = sample()
+    answers = ai_advisor.generate_per_finding_analysis(report.findings, "local", api_key="synthetic")
+    assert answers[0]["origin"] == "fallback"
+    send.assert_called_once()
+    second.assert_not_called()
+
+
+def test_rest_fallback_disallows_redirects(monkeypatch):
+    from io import BytesIO
+    import sys
+    import urllib.request
+    from unittest.mock import Mock
+
+    monkeypatch.setitem(sys.modules, "google", None)
+    opener = Mock()
+    opener.open.return_value = BytesIO(b'{"candidates":[{"content":{"parts":[{"text":"sample"}]}}]}')
+    build = Mock(return_value=opener)
+    monkeypatch.setattr(urllib.request, "build_opener", build)
+    assert ai_advisor._call_gemini("fixture", "local", timeout=9) == "sample"
+    handler, = build.call_args.args
+    assert isinstance(handler, urllib.request.HTTPRedirectHandler)
+    assert handler.redirect_request(None, None, 307, "", {}, "https://example.invalid") is None
+    request, = opener.open.call_args.args
+    assert request.get_header("X-goog-api-key") == "local"
+    assert opener.open.call_args.kwargs["timeout"] == 9

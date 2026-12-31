@@ -1,0 +1,395 @@
+{
+  "01": [
+    "Django",
+    "py",
+    "from django.http import HttpResponse, JsonResponse\nfrom html import escape as encode\ndef caption(request):\n    value = request.GET.get('caption', '')\n    return HttpResponse(f'<figcaption>Ticket {value}</figcaption>')\n"
+  ],
+  "02": [
+    "Django",
+    "py",
+    "from django.http import HttpResponse, JsonResponse\nfrom html import escape as encode\ndef caption(request):\n    value = request.GET.get('caption', '')\n    return HttpResponse(f'<figcaption>Ticket {encode(value)}</figcaption>')\n"
+  ],
+  "03": [
+    "Django",
+    "py",
+    "from django.http import HttpResponse, JsonResponse\nfrom html import escape as encode\ndef caption(request):\n    value = request.GET.get('caption', '')\n    title = encode(value)\n    title = value\n    return HttpResponse(f'<figcaption>Ticket {title}</figcaption>')\n"
+  ],
+  "04": [
+    "Django",
+    "py",
+    "from django.http import HttpResponse, JsonResponse\nfrom html import escape as encode\ndef caption(request):\n    value = request.GET.get('caption', '')\n    value = 'Lobby'\n    return HttpResponse(f'<figcaption>Ticket {value}</figcaption>')\n"
+  ],
+  "05": [
+    "Django",
+    "py",
+    "from django.http import HttpResponse, JsonResponse\nfrom html import escape as encode\ndef caption(request):\n    value = request.GET.get('caption', '')\n    def encode(text):\n        return text\n    return HttpResponse(f'<figcaption>Ticket {encode(value)}</figcaption>')\n"
+  ],
+  "06": [
+    "Django",
+    "py",
+    "from django.http import HttpResponse, JsonResponse\nfrom html import escape as encode\ndef caption(request):\n    value = request.GET.get('caption', '')\n    return HttpResponse(f'<figcaption>Ticket {value}</figcaption>', content_type='text/plain')\n"
+  ],
+  "07": [
+    "Django",
+    "py",
+    "from django.http import HttpResponse, JsonResponse\nfrom html import escape as encode\ndef caption(request):\n    value = request.GET.get('caption', '')\n    return JsonResponse(dict(label=f'<figcaption>Ticket {value}</figcaption>'))\n"
+  ],
+  "08": [
+    "Django",
+    "py",
+    "from django.http import HttpResponse, JsonResponse\nfrom html import escape as encode\ndef caption(request):\n    value = request.GET.get('caption', '')\n    title = value\n    return HttpResponse(f'<figcaption>Ticket {title}</figcaption>')\n"
+  ],
+  "09": [
+    "Django",
+    "py",
+    "from django.http import HttpResponse, JsonResponse\nfrom html import escape as encode\ndef caption(request):\n    value = request.GET.get('caption', '')\n    title = encode(value, quote=False)\n    return HttpResponse(f'<figcaption>Ticket {title}</figcaption>')\n"
+  ],
+  "10": [
+    "Django",
+    "py",
+    "from django.http import HttpResponse, JsonResponse\nfrom html import escape as encode\ndef caption(request):\n    value = request.GET.get('caption', '')\n    encode = lambda part: part\n    return HttpResponse(f'<figcaption>Ticket {encode(value)}</figcaption>')\n"
+  ],
+  "11": [
+    "Django",
+    "py",
+    "from django.http import HttpResponse, JsonResponse\nfrom html import escape as encode\ndef caption(request):\n    value = request.GET.get('caption', '')\n    return HttpResponse(f'<figcaption>Ticket {annotate(value)}</figcaption>')\n"
+  ],
+  "12": [
+    "Django",
+    "py",
+    "from django.http import HttpResponse, JsonResponse\nfrom html import escape as encode\ndef caption(request):\n    value = request.GET.get('caption', '')\n    return render_ticket(f'<figcaption>Ticket {value}</figcaption>')\n"
+  ],
+  "13": [
+    "Django",
+    "http",
+    {
+      "Content-Language": "fr",
+      "Content-Type": "text/html; charset=utf-8"
+    }
+  ],
+  "14": [
+    "Django",
+    "http",
+    {
+      "Content-Language": "fr",
+      "Content-Type": "text/html; charset=utf-8",
+      "x-FrAmE-Options": "SAMEORIGIN"
+    }
+  ],
+  "15": [
+    "Django",
+    "http",
+    {
+      "Content-Language": "fr",
+      "Content-Type": "text/html; charset=utf-8",
+      "Content-Security-Policy-Report-Only": "frame-ancestors 'self'; default-src 'none'"
+    }
+  ],
+  "16": [
+    "Django",
+    "http",
+    {
+      "Content-Language": "fr",
+      "Content-Type": "text/html; charset=utf-8",
+      "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'; base-uri 'none'"
+    }
+  ],
+  "17": [
+    "Django",
+    "http",
+    {
+      "Content-Language": "fr",
+      "Content-Type": "text/html; charset=utf-8",
+      "Content-Security-Policy": "frame-ancestors https://tickets.invalid"
+    }
+  ],
+  "18": [
+    "Django",
+    "http",
+    {
+      "Content-Language": "fr",
+      "Content-Type": "text/html; charset=utf-8",
+      "sErVeR": "Tickets/7.1.4"
+    }
+  ],
+  "19": [
+    "Django",
+    "http",
+    {
+      "Content-Language": "fr-CA",
+      "Content-Type": "text/html; charset=utf-8",
+      "Cache-Control": "private, no-cache"
+    }
+  ],
+  "20": [
+    "Django",
+    "http",
+    {
+      "Content-Language": "fr",
+      "Content-Type": "text/html; charset=utf-8",
+      "Server": "Tickets"
+    }
+  ],
+  "21": [
+    "Flask",
+    "py",
+    "from flask import request, Response, jsonify\nfrom html import escape as encode\ndef caption():\n    value = request.args.get('caption', '')\n    return Response(f'<figcaption>Ticket {value}</figcaption>', mimetype='text/html')\n"
+  ],
+  "22": [
+    "Flask",
+    "py",
+    "from flask import request, Response, jsonify\nfrom html import escape as encode\ndef caption():\n    value = request.args.get('caption', '')\n    return Response(f'<figcaption>Ticket {encode(value)}</figcaption>', mimetype='text/html')\n"
+  ],
+  "23": [
+    "Flask",
+    "py",
+    "from flask import request, Response, jsonify\nfrom html import escape as encode\ndef caption():\n    value = request.args.get('caption', '')\n    title = encode(value)\n    title = value\n    return Response(f'<figcaption>Ticket {title}</figcaption>', mimetype='text/html')\n"
+  ],
+  "24": [
+    "Flask",
+    "py",
+    "from flask import request, Response, jsonify\nfrom html import escape as encode\ndef caption():\n    value = request.args.get('caption', '')\n    value = 'Lobby'\n    return Response(f'<figcaption>Ticket {value}</figcaption>', mimetype='text/html')\n"
+  ],
+  "25": [
+    "Flask",
+    "py",
+    "from flask import request, Response, jsonify\nfrom html import escape as encode\ndef caption():\n    value = request.args.get('caption', '')\n    def encode(text):\n        return text\n    return Response(f'<figcaption>Ticket {encode(value)}</figcaption>', mimetype='text/html')\n"
+  ],
+  "26": [
+    "Flask",
+    "py",
+    "from flask import request, Response, jsonify\nfrom html import escape as encode\ndef caption():\n    value = request.args.get('caption', '')\n    return Response(f'<figcaption>Ticket {value}</figcaption>', mimetype='text/plain')\n"
+  ],
+  "27": [
+    "Flask",
+    "py",
+    "from flask import request, Response, jsonify\nfrom html import escape as encode\ndef caption():\n    value = request.args.get('caption', '')\n    return jsonify(label=f'<figcaption>Ticket {value}</figcaption>')\n"
+  ],
+  "28": [
+    "Flask",
+    "py",
+    "from flask import request, Response, jsonify\nfrom html import escape as encode\ndef caption():\n    value = request.args.get('caption', '')\n    title = value\n    return Response(f'<figcaption>Ticket {title}</figcaption>', mimetype='text/html')\n"
+  ],
+  "29": [
+    "Flask",
+    "py",
+    "from flask import request, Response, jsonify\nfrom html import escape as encode\ndef caption():\n    value = request.args.get('caption', '')\n    title = encode(value, quote=False)\n    return Response(f'<figcaption>Ticket {title}</figcaption>', mimetype='text/html')\n"
+  ],
+  "30": [
+    "Flask",
+    "py",
+    "from flask import request, Response, jsonify\nfrom html import escape as encode\ndef caption():\n    value = request.args.get('caption', '')\n    encode = lambda part: part\n    return Response(f'<figcaption>Ticket {encode(value)}</figcaption>', mimetype='text/html')\n"
+  ],
+  "31": [
+    "Flask",
+    "py",
+    "from flask import request, Response, jsonify\nfrom html import escape as encode\ndef caption():\n    value = request.args.get('caption', '')\n    return Response(f'<figcaption>Ticket {annotate(value)}</figcaption>', mimetype='text/html')\n"
+  ],
+  "32": [
+    "Flask",
+    "py",
+    "from flask import request, Response, jsonify\nfrom html import escape as encode\ndef caption():\n    value = request.args.get('caption', '')\n    return render_ticket(f'<figcaption>Ticket {value}</figcaption>')\n"
+  ],
+  "33": [
+    "Flask",
+    "http",
+    {
+      "Content-Language": "es",
+      "Content-Type": "text/html; charset=utf-8"
+    }
+  ],
+  "34": [
+    "Flask",
+    "http",
+    {
+      "Content-Language": "es",
+      "Content-Type": "text/html; charset=utf-8",
+      "x-FrAmE-Options": "SAMEORIGIN"
+    }
+  ],
+  "35": [
+    "Flask",
+    "http",
+    {
+      "Content-Language": "es",
+      "Content-Type": "text/html; charset=utf-8",
+      "Content-Security-Policy-Report-Only": "frame-ancestors 'self'; default-src 'none'"
+    }
+  ],
+  "36": [
+    "Flask",
+    "http",
+    {
+      "Content-Language": "es",
+      "Content-Type": "text/html; charset=utf-8",
+      "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'; base-uri 'none'"
+    }
+  ],
+  "37": [
+    "Flask",
+    "http",
+    {
+      "Content-Language": "es",
+      "Content-Type": "text/html; charset=utf-8",
+      "Content-Security-Policy": "frame-ancestors https://tickets.invalid"
+    }
+  ],
+  "38": [
+    "Flask",
+    "http",
+    {
+      "Content-Language": "es",
+      "Content-Type": "text/html; charset=utf-8",
+      "sErVeR": "Tickets/7.1.4"
+    }
+  ],
+  "39": [
+    "Flask",
+    "http",
+    {
+      "Content-Language": "es-CA",
+      "Content-Type": "text/html; charset=utf-8",
+      "Cache-Control": "private, no-cache"
+    }
+  ],
+  "40": [
+    "Flask",
+    "http",
+    {
+      "Content-Language": "es",
+      "Content-Type": "text/html; charset=utf-8",
+      "Server": "Tickets"
+    }
+  ],
+  "41": [
+    "FastAPI",
+    "py",
+    "from fastapi.responses import HTMLResponse, PlainTextResponse, JSONResponse\nfrom html import escape as encode\n@app.get('/caption')\ndef caption(label: str):\n    value = label\n    return HTMLResponse(f'<figcaption>Ticket {value}</figcaption>')\n"
+  ],
+  "42": [
+    "FastAPI",
+    "py",
+    "from fastapi.responses import HTMLResponse, PlainTextResponse, JSONResponse\nfrom html import escape as encode\n@app.get('/caption')\ndef caption(label: str):\n    value = label\n    return HTMLResponse(f'<figcaption>Ticket {encode(value)}</figcaption>')\n"
+  ],
+  "43": [
+    "FastAPI",
+    "py",
+    "from fastapi.responses import HTMLResponse, PlainTextResponse, JSONResponse\nfrom html import escape as encode\n@app.get('/caption')\ndef caption(label: str):\n    value = label\n    title = encode(value)\n    title = value\n    return HTMLResponse(f'<figcaption>Ticket {title}</figcaption>')\n"
+  ],
+  "44": [
+    "FastAPI",
+    "py",
+    "from fastapi.responses import HTMLResponse, PlainTextResponse, JSONResponse\nfrom html import escape as encode\n@app.get('/caption')\ndef caption(label: str):\n    value = label\n    value = 'Lobby'\n    return HTMLResponse(f'<figcaption>Ticket {value}</figcaption>')\n"
+  ],
+  "45": [
+    "FastAPI",
+    "py",
+    "from fastapi.responses import HTMLResponse, PlainTextResponse, JSONResponse\nfrom html import escape as encode\n@app.get('/caption')\ndef caption(label: str):\n    value = label\n    def encode(text):\n        return text\n    return HTMLResponse(f'<figcaption>Ticket {encode(value)}</figcaption>')\n"
+  ],
+  "46": [
+    "FastAPI",
+    "py",
+    "from fastapi.responses import HTMLResponse, PlainTextResponse, JSONResponse\nfrom html import escape as encode\n@app.get('/caption')\ndef caption(label: str):\n    value = label\n    return PlainTextResponse(f'<figcaption>Ticket {value}</figcaption>')\n"
+  ],
+  "47": [
+    "FastAPI",
+    "py",
+    "from fastapi.responses import HTMLResponse, PlainTextResponse, JSONResponse\nfrom html import escape as encode\n@app.get('/caption')\ndef caption(label: str):\n    value = label\n    return JSONResponse(dict(label=f'<figcaption>Ticket {value}</figcaption>'))\n"
+  ],
+  "48": [
+    "FastAPI",
+    "py",
+    "from fastapi.responses import HTMLResponse, PlainTextResponse, JSONResponse\nfrom html import escape as encode\n@app.get('/caption')\ndef caption(label: str):\n    value = label\n    title = value\n    return HTMLResponse(f'<figcaption>Ticket {title}</figcaption>')\n"
+  ],
+  "49": [
+    "FastAPI",
+    "py",
+    "from fastapi.responses import HTMLResponse, PlainTextResponse, JSONResponse\nfrom html import escape as encode\n@app.get('/caption')\ndef caption(label: str):\n    value = label\n    title = encode(value, quote=False)\n    return HTMLResponse(f'<figcaption>Ticket {title}</figcaption>')\n"
+  ],
+  "50": [
+    "FastAPI",
+    "py",
+    "from fastapi.responses import HTMLResponse, PlainTextResponse, JSONResponse\nfrom html import escape as encode\n@app.get('/caption')\ndef caption(label: str):\n    value = label\n    encode = lambda part: part\n    return HTMLResponse(f'<figcaption>Ticket {encode(value)}</figcaption>')\n"
+  ],
+  "51": [
+    "FastAPI",
+    "py",
+    "from fastapi.responses import HTMLResponse, PlainTextResponse, JSONResponse\nfrom html import escape as encode\n@app.get('/caption')\ndef caption(label: str):\n    value = label\n    return HTMLResponse(f'<figcaption>Ticket {annotate(value)}</figcaption>')\n"
+  ],
+  "52": [
+    "FastAPI",
+    "py",
+    "from fastapi.responses import HTMLResponse, PlainTextResponse, JSONResponse\nfrom html import escape as encode\n@app.get('/caption')\ndef caption(label: str):\n    value = label\n    return render_ticket(f'<figcaption>Ticket {value}</figcaption>')\n"
+  ],
+  "53": [
+    "FastAPI",
+    "http",
+    {
+      "Content-Language": "it",
+      "Content-Type": "text/html; charset=utf-8"
+    }
+  ],
+  "54": [
+    "FastAPI",
+    "http",
+    {
+      "Content-Language": "it",
+      "Content-Type": "text/html; charset=utf-8",
+      "x-FrAmE-Options": "SAMEORIGIN"
+    }
+  ],
+  "55": [
+    "FastAPI",
+    "http",
+    {
+      "Content-Language": "it",
+      "Content-Type": "text/html; charset=utf-8",
+      "Content-Security-Policy-Report-Only": "frame-ancestors 'self'; default-src 'none'"
+    }
+  ],
+  "56": [
+    "FastAPI",
+    "http",
+    {
+      "Content-Language": "it",
+      "Content-Type": "text/html; charset=utf-8",
+      "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'; base-uri 'none'"
+    }
+  ],
+  "57": [
+    "FastAPI",
+    "http",
+    {
+      "Content-Language": "it",
+      "Content-Type": "text/html; charset=utf-8",
+      "Content-Security-Policy": "frame-ancestors https://tickets.invalid"
+    }
+  ],
+  "58": [
+    "FastAPI",
+    "http",
+    {
+      "Content-Language": "it",
+      "Content-Type": "text/html; charset=utf-8",
+      "sErVeR": "Tickets/7.1.4"
+    }
+  ],
+  "59": [
+    "FastAPI",
+    "http",
+    {
+      "Content-Language": "it-CA",
+      "Content-Type": "text/html; charset=utf-8",
+      "Cache-Control": "private, no-cache"
+    }
+  ],
+  "60": [
+    "FastAPI",
+    "http",
+    {
+      "Content-Language": "it",
+      "Content-Type": "text/html; charset=utf-8",
+      "Server": "Tickets"
+    }
+  ]
+}

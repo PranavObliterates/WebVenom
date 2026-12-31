@@ -2,12 +2,14 @@
 
 import json
 
+from security_scanner.verification.spec import valid_text
+
 
 def _labels(values):
     if (
         type(values) is not list
         or any(
-            type(item) is not str or not item or item.strip() != item for item in values
+            not valid_text(item) or item.strip() != item for item in values
         )
         or len(set(values)) != len(values)
     ):

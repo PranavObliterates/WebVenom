@@ -284,3 +284,54 @@ Started at [0289825edaf09fb3a6828e7ee58a5de990a74abd](https://github.com/PranavO
 Each local suite also recorded 12 passing subtests and five optional browser skips. Both existing coverage gates passed. The verification package covered all 1203 statements and 504 branches. The HTML context helper covered 164/167 statements and 108/108 branches. Ruff, compilation, Python 3.10 grammar, three Node tests, all three framework development scripts, all three benchmark cohorts and the isolated wheel comparison passed. The installed CLI returned 0 for the signed synthetic review and 2 after swapping a matching observation. The existing validation job now retains all three benchmark reports.
 
 The catalogue still has 54 scanner candidates by CWE and 196 offline comparisons with nine overlaps. That is 241 partially supported identifiers, four specialist reviews and four reference-only entries. No additional CWE credit is claimed. The next validation priority is a separately authored set of rendering cases spanning real framework response types, restored or overridden encoders, and mixed output contexts. Keep this cohort as public regression data and measure unsupported and ambiguous cases separately.
+
+## 31 December 2026 — Response context, release evidence and remediation tracking
+
+Starting revision [dd1e006](https://github.com/PranavObliterates/WebVenom/commit/dd1e006fe05b142a48503432fa03206d2a15a6e4) passed all ten jobs in [CI 52935744452](https://github.com/PranavObliterates/WebVenom/actions/runs/52935744452). The measurements below are local. Check the successor's own push run for hosted results.
+
+### Validation
+
+[The new v4 cohort](VALIDATION.md#response-context-benchmark) has 36 static and 24 in-process cases. Six static classifications were false positives under the final media-type labels. All were plain text or JSON. The first and last measurements agreed on every outcome. We retained the errors and excluded twelve ambiguous observations from scoring. The unchanged v1, v2 and v3 cohorts reproduced their current regression outcomes. The new response tests exercise actual response constructors with inert text. No release claim extends these results to a deployed application.
+
+### Catalogue reconciliation
+
+Run `python -m scripts.reconcile_catalog > catalogue.json` from the checkout with development dependencies. The validation job retains this output and the four observation files. Every row lists the review procedure, available modes, policy link if applicable, source references, literal test references and applicable specialist or reference-only information. Each policy is compared four ways across the Python result and the JSON and SARIF exports. The matching case must match, the conflicting case must differ, the omission must stay incomplete and the mixed case must retain both the disagreement and the missing row. All 784 comparisons passed. Separate exporter tests cover the HTML and PDF policy tables and finding keys.
+
+| Category | Listed | Scanner modes available | Offline policy | Both | Specialist | Reference | Owner evidence to reconcile |
+|---|---:|---:|---:|---:|---:|---:|---|
+| A01 | 40 | 23 | 17 | 0 | 0 | 0 | Match permitted objects and actions to decisions across tenant and role boundaries. |
+| A02 | 16 | 12 | 6 | 3 | 0 | 1 | Account for every production configuration and inspect deployed response settings. |
+| A03 | 6 | 2 | 4 | 1 | 0 | 1 | Match installed files and origins to an approved component inventory and release record. |
+| A04 | 32 | 3 | 27 | 1 | 2 | 1 | Reconcile provider and storage decisions with independent readback and platform review. |
+| A05 | 37 | 3 | 36 | 2 | 0 | 0 | Review final media types, output contexts and the actual binding contracts. |
+| A06 | 39 | 2 | 38 | 1 | 0 | 0 | Compare retry and rollback outcomes with independently observed persistent state. |
+| A07 | 36 | 3 | 34 | 1 | 0 | 0 | Map sensitive operations to required identity assurance and session lifecycle decisions. |
+| A08 | 14 | 1 | 11 | 0 | 2 | 0 | Match approved artifacts, independent source reviews and runtime inventory. |
+| A09 | 5 | 2 | 3 | 0 | 0 | 0 | Reconcile synthetic event IDs across destinations and verify escalation and redaction. |
+| A10 | 24 | 3 | 20 | 0 | 0 | 1 | Match planned fault cases to actual responses, cleanup and rollback outcomes. |
+| Total | 249 | 54 | 196 | 9 | 4 | 4 | 241 distinct identifiers with partial support. |
+
+All 54 scanner IDs had a literal source reference outside the catalogue, verification and reporting modules. Only 21 also had an exact string literal in Python tests. This is a navigation index. The other 33 may have tests based on rule IDs or behavior. Neither count measures tested detector accuracy. The nine companion-platform policies require the corresponding application's native evidence. See the [independent review procedure](offline-assurance.md#release-review-procedure) for the eight remaining dispositions.
+
+### Reproduced corrections
+
+- A signed whitespace-only record previously counted as approval. It is now invalid. Rejections remain binding. Cyclic signed inputs now raise a validation error. Java and PHP receipt helpers reject malformed Unicode before summarizing records.
+- Output collisions or a failed renderer could leave earlier reports behind. The review CLI now preflights destinations and renders all requested formats before writing. Concurrent changes and disk errors can still interrupt the final writes.
+- A different policy selection previously made an omitted test appear resolved. The [offline comparison](evaluation.md#offline-comparison) now checks selection and evidence counts, preserves duplicates and distinguishes changed grades. All four exports share versioned finding keys.
+- With a mocked provider, a limit of minus one selected 19 out of 20 eligible findings. The advisor now rejects invalid limits before key lookup, stops reading at the requested limit and keeps invalid scan counts local. The REST fallback refuses redirects and an SDK response error no longer causes a second REST request. Tests made no provider calls.
+
+### Local engineering evidence
+
+| Linux, CPython 3.12.16 | Baseline | Updated |
+|---|---:|---:|
+| Full suite | 1,234 passed | 1,264 passed |
+| Subtests | 12 passed | 12 passed |
+| Optional skips | 6 | 6 |
+| Non-performance statements | 6,512 / 7,421 in baseline CI | 6,567 / 7,463 locally |
+| Non-performance branches | 2,989 / 3,690 in baseline CI | 3,006 / 3,706 locally |
+
+Verification covered 1,203 of 1,203 statements and 504 of 504 branches. Seven Node tests passed including a 10,000-entry duplicate comparison. Ruff, compilation, dependency consistency, the three framework smoke scripts and both coverage gates passed. Local skips were PHP and five browser tests. The Chromium download returned HTTP 403. Consult the separate hosted browser job. The earlier Python 3.10 warnings originate in the telemetry and test client dependencies. No warnings were suppressed.
+
+Two wheel builds with the same toolchain and `SOURCE_DATE_EPOCH=1798675200` matched byte for byte. The clean target installation matched all 71 Python files and its local wheel origin. This checks one environment only. The separate manual packaging workflow remains responsible for the runtime SBOM, checksums and provenance attestation. No release was dispatched.
+
+Next, obtain independently authored, sealed framework response cases. Define how to treat media types, middleware overrides and unresolved wrappers before observation. Keep v4 available as regression evidence and report mismatches before changing any classification policy.

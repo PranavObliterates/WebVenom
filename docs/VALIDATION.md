@@ -160,3 +160,29 @@ Six ambiguous cases triggered on both revisions and are excluded from all ratios
 Timing covers the observation loop after importing the package. RSS is the process high-water mark. Two short runs do not support a speed or memory improvement claim. No detector was tuned to these v3 results. The project authored both the evaluation and implementation, so external blind validation remains open. The published inputs now serve as regression data.
 
 The v1 outcomes reproduced unchanged. On v2, cases 07 and 10 were the only changed outcomes, both FP to TN. The dynamic header observations were unchanged. Keep those regression results separate from v3.
+
+## Response context benchmark
+
+The [v4 inputs](../benchmarks/v4/inputs.json) and [decision key](../benchmarks/v4/oracle.json) were hashed before the first observation of the library at `dd1e006`. The [first report](../benchmarks/v4/first.json) retains the raw results, including every false positive. This is an internally authored synthetic cohort. Its results are now public regression evidence. An independently authored, blind evaluation remains outstanding.
+
+Run `python -m scripts.benchmark_v4 > observations-v4.json` with development dependencies. Keep the file even on failure. Two separate Python processes per mode read only the fixture inputs. The parent checks normalized package source digests, framework versions, row identity, elapsed time and Linux peak RSS. Missing, malformed or inconsistent observations prevent scoring. A failed worker remains in the report. Durations cover the observation loop after package identification. RSS measures the whole worker's peak resident memory. Neither metric is an isolated cost per request.
+
+| Mode | Scored | TP | FP | TN | FN | Precision | Recall | F1 | FPR | Ambiguous hits / cases |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Static HTML construction | 30 | 15 | 6 | 9 | 0 | 71.43% | 100% | 83.33% | 40% | 6 / 6 |
+| In-process response headers | 18 | 9 | 0 | 9 | 0 | 100% | 100% | 100% | 0% | 6 / 6 |
+
+| First run, Linux CPython 3.12.16 | Worker seconds | Peak RSS in KiB |
+|---|---|---|
+| Static | 0.0505 and 0.0874 | 25,840 and 25,840 |
+| In-process | 0.8631 and 0.9186 | 64,504 and 64,164 |
+
+The two observations in each mode agreed on all units. The final local replay preserved every outcome. No classifier was changed in this phase. The three frameworks share case designs. Changing the framework or language header creates a separate integration observation without adding an independent security scenario. The 60 units exclude exact fixture duplicates from v1–v3. Do not pool the modes or infer production performance from these samples.
+
+### What the labels mean
+
+Each unit credits one specified rule, source, CWE and status. Ambiguous labels never enter the ratios. The static question concerns the final response media type and HTML text structure. The unchanged rule reports candidate HTML construction earlier in the code. It flagged all six plain-text or JSON examples (06, 07, 26, 27, 46, 47). These are false positives under the response-level question. A construction candidate alone cannot establish unsafe browser rendering. The two unknown transformations per framework remain unscored.
+
+`tests/test_benchmark_v4.py` interprets only the pinned string expressions with an inert Unicode marker and examines real Django, Flask and FastAPI response objects. It checks encoding, JSON round trips, reassignment and local shadowing, without executing fixture source. This isolates response semantics. Middleware, browsers, client-side reinterpretation, templates and deployment overrides are outside the test.
+
+Each bounded dynamic case makes exactly one in-process GET to a synthetic route. The two targets concern an enforceable frame restriction or a versioned product banner. The designated partner policy and unversioned product need owner judgment. The category labels use the current 2025 catalogue, including A06 for CWE-693. The historical v2 oracle uses A02 for that target and is retained as recorded. Neither edition mapping changes what was observed.

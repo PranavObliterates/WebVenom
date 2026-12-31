@@ -1,5 +1,7 @@
 """Optional Gemini advice based on classification metadata and local fallback text."""
 import ast
+import math
+from itertools import islice
 import textwrap
 import os
 import re
@@ -56,14 +58,17 @@ def _call_gemini(prompt: str, key: str, timeout: int = 30) -> str:
     """
     try:
         from google import genai
+    except ImportError:
+        genai = None
+
+    if genai is not None:
+        # An SDK error can happen after dispatch. Never resend that prompt via REST.
         client = genai.Client(api_key=key)
         response = client.models.generate_content(
             model="gemini-2.5-flash",
             contents=prompt,
         )
         return response.text or ""
-    except (ImportError, AttributeError):
-        pass
 
     # REST fallback (lazy import avoids pulling http/email/ssl on non-AI runs)
     import urllib.request
@@ -78,7 +83,11 @@ def _call_gemini(prompt: str, key: str, timeout: int = 30) -> str:
         data=json.dumps(payload).encode("utf-8"),
         headers={"Content-Type": "application/json", "x-goog-api-key": key},
     )
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
+    class NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, *args, **kwargs):
+            return None
+
+    with urllib.request.build_opener(NoRedirect()).open(req, timeout=timeout) as resp:
         data = json.loads(resp.read().decode("utf-8"))
         return data["candidates"][0]["content"]["parts"][0]["text"]
 
@@ -155,6 +164,9 @@ def generate_ai_security_summary(result: ScanResult, api_key: Optional[str] = No
         or result.incomplete
         or not result.findings
         or any(f.source == "CONTROL" for f in result.findings)
+        or any(type(n) is not int or n < 0 for n in (result.routes_scanned, result.routes_tested))
+        or type(result.scan_duration_seconds) not in (int, float)
+        or not 0 <= result.scan_duration_seconds < math.inf
     ):
         return _generate_fallback_summary(result)
     key = get_session_api_key(api_key, prompt_if_missing=False)
@@ -231,18 +243,22 @@ def generate_per_finding_analysis(
     Only bounded classification metadata is sent. The selected OWASP edition
     and evidence status remain deterministic, including on provider failure.
     """
+    if type(max_findings) is not int or max_findings < 0:
+        raise ValueError("Expected a nonnegative integer advice limit")
+    if not max_findings:
+        return {}
     key = get_session_api_key(api_key, prompt_if_missing=False)
     if not key:
         return {}
 
     results: Dict[int, Dict[str, str]] = {}
-    targets = [
+    targets = (
         (idx, f)
         for idx, f in enumerate(findings)
         if f.severity in (Severity.CRITICAL, Severity.HIGH, Severity.MEDIUM)
-    ][:max_findings]
+    )
 
-    for original_idx, finding in targets:
+    for original_idx, finding in islice(targets, min(max_findings, sys.maxsize)):
         cwe, status, source = _safe_metadata(finding)
         prompt = f"""You are a senior application security engineer writing a security advisory for a developer.
 

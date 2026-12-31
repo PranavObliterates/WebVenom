@@ -140,6 +140,12 @@ jobs:
       - name: Repeat HTML construction observations
         if: always()
         run: python -m scripts.benchmark_v3 > observations-v3.json
+      - name: Repeat response context observations
+        if: always()
+        run: python -m scripts.benchmark_v4 > observations-v4.json
+      - name: Reconcile all policy trials and catalogue records
+        if: always()
+        run: python -m scripts.reconcile_catalog > catalogue.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -149,3 +155,5 @@ jobs:
             observations.json
             observations-v2.json
             observations-v3.json
+            observations-v4.json
+            catalogue.json

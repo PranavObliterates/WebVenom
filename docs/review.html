@@ -13,33 +13,83 @@ p{color:#bdcbe0}summary{cursor:pointer}output{display:block;font-weight:bold;mar
 </style>
 <header>WEBVENOM / OFFLINE REVIEW</header>
 <h1>What changed?</h1>
-<p>Choose two complete JSON reports from the same project and settings. Files stay in this tab. A missing finding does not prove a fix.</p>
+<p>Choose two complete JSON reports from the same project, settings and policy inventory. Changed means severity, status or confidence changed. Files stay in this tab. A missing finding does not prove a fix.</p>
 <form id="reports">
 <label>Baseline<input type="file" required accept=".json" id="before"></label>
 <label>Current<input type="file" required accept=".json" id="after"></label>
 <button>Compare</button></form>
 <output id="stats" aria-live="polite"></output>
-<label>Show<select id="filter"><option>All</option><option>New</option><option>Unchanged</option><option>No longer reported</option></select></label>
+<label>Show<select id="filter"><option>All</option><option>New</option><option>Changed</option><option>Unchanged</option><option>No longer reported</option></select></label>
 <section id="rows"></section>
 <script>
 function compare(a,b){
-  for(const r of [a,b]){
+  function controls(r){
+    const rows=r.control_results??[]
+    const selected=r.scan_modes.includes('control-tests')
+    if(!Array.isArray(rows) || selected!==Boolean(rows.length))
+      throw Error('Missing or inconsistent policy inventory.')
+    const seen=new Set()
+    const failures=new Set()
+    const scope=rows.map(row=>{
+      if(!row || ![row.name,row.rule_id,row.cwe].every(v=>typeof v==='string' && v.trim()) ||
+         seen.has(row.rule_id) || !Number.isSafeInteger(row.evaluated) || row.evaluated<1 ||
+         !['matched','mismatch'].includes(row.state) || !Array.isArray(row.invalid_rows) ||
+         row.invalid_rows.length || !Array.isArray(row.failed_rows) ||
+         (row.state==='mismatch')!==Boolean(row.failed_rows.length) || row.partial_failure_rows?.length)
+        throw Error('Invalid or incomplete policy results.')
+      seen.add(row.rule_id)
+      if(row.state==='mismatch') failures.add(row.rule_id)
+      if(new Set(row.failed_rows).size!==row.failed_rows.length ||
+         row.failed_rows.some(n=>!Number.isSafeInteger(n) || n<1 || n>row.evaluated))
+        throw Error('Invalid policy row positions.')
+      const store=row.storage_readback
+      if(r.scan_modes.includes('storage-readback')!==Boolean(store) ||
+         (store && (!Number.isSafeInteger(store.stores) || store.stores<1 ||
+          store.required!==store.stores*row.evaluated || store.usable!==store.required ||
+          !Array.isArray(store.incomplete_rows) || store.incomplete_rows.length)))
+        throw Error('Incomplete storage observations.')
+      return JSON.stringify([row.name,row.rule_id,row.cwe,row.evaluated,store?.stores,store?.required])
+    })
+    for(const x of r.findings){
+      if(x.source==='CONTROL' && !failures.delete(x.rule_id))
+        throw Error('Policy findings disagree with results.')
+    }
+    if(failures.size) throw Error('Missing policy findings.')
+    return scope.sort()
+  }
+  function scope(r){
     if(r?.incomplete!==false || !r.app_name || !Array.isArray(r.scan_modes) ||
        !r.owasp_edition || !Array.isArray(r.findings) || r.summary?.total_issues!==r.findings.length ||
-       r.findings.some(x=>!x?.rule_id || !x.severity))
+       r.findings.some(x=>!x?.rule_id || !x.severity ||
+         [x.file,x.endpoint].some(v=>v!=null && typeof v!=='string') ||
+         (x.fingerprint!==undefined && !/^wv1-[a-f0-9]{32}$/.test(x.fingerprint))))
       throw Error('Use complete WebVenom JSON reports with valid totals.')
+    const documents=r.review_documents_required??r.cwe_coverage?.some(row=>row.documents_required)??false
+    return JSON.stringify([r.app_name,r.owasp_edition,[...r.scan_modes].sort(),
+      controls(r),r.observation_signature,documents])
   }
-  const scope=r=>JSON.stringify([r.app_name,r.owasp_edition,[...r.scan_modes].sort()])
-  if(scope(a)!==scope(b)) throw Error('Project, edition or scan modes differ.')
-  const key=x=>JSON.stringify([x.rule_id,x.source,x.file,x.line,x.endpoint,x.severity,x.subtype])
+  if(scope(a)!==scope(b)) throw Error('Project, edition, modes or policy scope differ.')
+  // Use structural keys for mixed legacy/current reports. First consume exact
+  // matches, then pair changes so reordering duplicates cannot invent changes.
+  const current=[a,b].every(r=>r.findings.every(x=>x.fingerprint))
+  const key=x=>JSON.stringify([x.rule_id,x.source,x.cwe,x.subtype,x.line,
+    ...(current?[x.fingerprint,x.file?.replaceAll('\\','/'),x.endpoint?.split(/[?#]/)[0]]:[x.file,x.endpoint])])
+  const grade=x=>JSON.stringify([x.severity,x.status,x.confidence])
   const pool=new Map()
   for(const x of a.findings){
     const k=key(x)
-    if(!pool.has(k)) pool.set(k,[])
-    pool.get(k).push(x)
+    if(!pool.has(k)) pool.set(k,new Map())
+    const group=pool.get(k), g=grade(x)
+    if(!group.has(g)) group.set(g,[])
+    group.get(g).push(x)
   }
-  const result=b.findings.map(x=>[pool.get(key(x))?.pop()?'Unchanged':'New',x])
-  for(const group of pool.values()) for(const x of group) result.push(['No longer reported',x])
+  const result=b.findings.map(x=>[pool.get(key(x))?.get(grade(x))?.pop()?'Unchanged':'New',x])
+  const rest=new Map()
+  for(const [k,group] of pool) rest.set(k,[...group.values()].flat())
+  for(const row of result){
+    if(row[0]==='New' && rest.get(key(row[1]))?.pop()) row[0]='Changed'
+  }
+  for(const group of rest.values()) for(const x of group) result.push(['No longer reported',x])
   return result
 }
 </script>
@@ -51,7 +101,7 @@ function render(){
   for(const [state,x] of data){
     if(get('filter').value!=='All' && get('filter').value!==state) continue
     const card=document.createElement('article')
-    for(const [tag,value] of [['small',state+' · '+x.severity],['h3',x.rule_id],
+    for(const [tag,value] of [['small',state+' · '+x.severity],['h3',x.rule_id],['small',x.fingerprint||''],
       ['p',[x.file,x.line,x.endpoint].filter(Boolean).join(' · ')],['div',x.fix||'No recommendation recorded.']]){
       const el=document.createElement(tag)
       el.textContent=value
@@ -78,7 +128,7 @@ get('reports').onsubmit=async event=>{
     if(id!==revision) return
     data=compare(a,b)
     get('stats').textContent=a.findings.length+' → '+b.findings.length+' findings · '+
-      ['New','Unchanged','No longer reported'].map(s=>s+' '+data.filter(([t])=>s===t).length).join(' · ')
+      ['New','Changed','Unchanged','No longer reported'].map(s=>s+' '+data.filter(([t])=>s===t).length).join(' · ')
     render()
   }catch(e){if(id===revision) get('stats').textContent=e instanceof SyntaxError?'Invalid JSON file.':e.message}
 }
