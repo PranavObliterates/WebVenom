@@ -131,7 +131,32 @@ def error_view(
     return expected_status == observed_status and expected_view == rendered_view
 
 
+def handler_scope(caught_types: list[str], approved_types: list[str]):
+    """Use resolved class names from a Python handler inventory."""
+    for names in (caught_types, approved_types):
+        if not names or len(names) != len(set(names)) or any(
+            "." not in n or not all(part.isidentifier() for part in n.split("."))
+            for n in names
+        ):
+            raise ValueError
+    broad = {"builtins.BaseException", "builtins.Exception"}
+    return not broad.intersection(caught_types) and set(caught_types) <= set(approved_types)
+
+
+def java_throws(declared_types: list[str], inventory_complete: bool):
+    """One getExceptionTypes() receipt per Java method, including empty declarations."""
+    if not inventory_complete or len(set(declared_types)) != len(declared_types) or any(
+        "." not in name or not all(p.replace("$", "_").isidentifier() for p in name.split("."))
+        for name in declared_types
+    ):
+        raise ValueError
+    return not {"java.lang.Exception", "java.lang.Throwable", "java.lang.Error",
+                "java.lang.RuntimeException"}.intersection(declared_types)
+
+
 CHECKS = (
+    Check(396, None, "Catch specific, approved Python exception types at this boundary.", handler_scope),
+    Check(397, None, "Declare specific Java exceptions in the reviewed method contract.", java_throws),
     Check(
         215,
         "16.2.5",

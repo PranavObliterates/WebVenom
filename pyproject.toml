@@ -49,6 +49,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+signing = ["cryptography>=43"]
 ai = ["google-genai>=0.1.0"]
 browser = [
     "playwright>=1.48",

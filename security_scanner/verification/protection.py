@@ -182,7 +182,52 @@ def provider_build(approved_builds: list[str], selected_build: str):
     return selected_build in approved_builds
 
 
+def nonce_accounting(operations: int, unique_key_nonce_pairs: int, complete: bool):
+    """Compare aggregate provider receipts without accepting keys or nonces."""
+    if operations <= 0 or not 0 < unique_key_nonce_pairs <= operations:
+        raise ValueError
+    if unique_key_nonce_pairs < operations:
+        return False
+    if not complete:
+        raise ValueError
+    return True
+
+
+def encryption_approval(
+    approved_profile: str, effective_profile: str, valid_from: int,
+    expires_at: int, observed_at: int, revoked: bool,
+):
+    distinct_ids([approved_profile], [effective_profile])
+    if valid_from < 0 or valid_from >= expires_at or observed_at < 0:
+        raise ValueError
+    return (
+        not revoked and approved_profile == effective_profile
+        and valid_from <= observed_at < expires_at
+    )
+
+
+def salt_management(records: int, provider_managed: int, overrides: int):
+    if records <= 0 or not 0 <= provider_managed <= records or not 0 <= overrides <= records:
+        raise ValueError
+    return provider_managed == records and overrides == 0
+
+
+def generator_approval(
+    approved_provider: str, approved_version: str,
+    active_provider: str, active_version: str, fallback_used: bool,
+):
+    distinct_ids([approved_provider], [approved_version], [active_provider], [active_version])
+    return (
+        not fallback_used and approved_provider == active_provider
+        and approved_version == active_version
+    )
+
+
 CHECKS = (
+    Check(323, None, "Require a complete ledger of unique key and nonce pairs across restarts.", nonce_accounting),
+    Check(326, None, "Require a current, unrevoked approval for the effective encryption profile.", encryption_approval),
+    Check(760, None, "Use provider-managed salts without application overrides.", salt_management),
+    Check(1241, None, "Require the approved generator provider and version without fallback.", generator_approval),
     Check(
         261,
         "11.4.2",

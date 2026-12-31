@@ -686,6 +686,23 @@ AMBIGUOUS += [
 ]
 
 PROTECTION = {
+    "nonce_accounting": (
+        323, dict(operations=4, unique_key_nonce_pairs=4, complete=True),
+        dict(unique_key_nonce_pairs=3),
+    ),
+    "encryption_approval": (
+        326, dict(approved_profile="alpha", effective_profile="alpha", valid_from=10,
+                  expires_at=20, observed_at=10, revoked=False),
+        dict(observed_at=20),
+    ),
+    "salt_management": (
+        760, dict(records=4, provider_managed=4, overrides=0), dict(overrides=1),
+    ),
+    "generator_approval": (
+        1241, dict(approved_provider="service", approved_version="1.2", active_provider="service",
+                   active_version="1.2", fallback_used=False),
+        dict(active_version="1.1"),
+    ),
     "signature_admission": (
         347,
         dict(
@@ -938,6 +955,14 @@ AMBIGUOUS += [
 ]
 
 EXCEPTIONS = {
+    "handler_scope": (
+        396, dict(caught_types=["builtins.ValueError"], approved_types=["builtins.ValueError"]),
+        dict(caught_types=["builtins.Exception"]),
+    ),
+    "java_throws": (
+        397, dict(declared_types=["java.io.IOException"], inventory_complete=True),
+        dict(declared_types=["java.lang.Exception"]),
+    ),
     "debug_markers": (
         215,
         {"restricted": ["LABEL"], "debug_records": ["trace"]},
@@ -1051,4 +1076,17 @@ AMBIGUOUS += [
     ("exception_detection", {"observed_ids": []}),
     ("rollback", {"interim": ["start"]}),
     ("error_view", {"expected_status": 200}),
+]
+
+AMBIGUOUS += [
+    ("nonce_accounting", {"operations": 0}),
+    ("nonce_accounting", {"complete": False}),
+    ("nonce_accounting", {"unique_key_nonce_pairs": 5}),
+    ("encryption_approval", {"expires_at": 10}),
+    ("salt_management", {"provider_managed": 5}),
+    ("generator_approval", {"active_provider": " service"}),
+    ("handler_scope", {"caught_types": ["Exception"]}),
+    ("handler_scope", {"approved_types": []}),
+    ("java_throws", {"inventory_complete": False}),
+    ("java_throws", {"declared_types": ["Exception"]}),
 ]

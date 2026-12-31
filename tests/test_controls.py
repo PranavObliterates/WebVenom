@@ -304,9 +304,9 @@ def test_review_plan_and_no_scanner_credit():
     assert len(rows) == len(expected) == 249
     assert {r["cwe"] for r in rows} == {f"CWE-{c}" for c in expected}
     assert Counter(r["scope"] for r in rows) == {
-        "partial": 217,
-        "manual": 23,
-        "outside-python": 9,
+        "partial": 223,
+        "manual": 18,
+        "outside-python": 8,
     }
     assert {r["control"] for r in rows if r["control"]} == CASES.keys()
     with pytest.raises(ValueError):
@@ -373,10 +373,10 @@ def test_all_reports_and_data_minimization(edition, tmp_path):
         ("A06", 39, 34, 1, 3, 1),
         ("A02", 16, 5, 9, 1, 1),
         ("A03", 6, 4, 1, 1, 0),
-        ("A04", 32, 17, 2, 13, 0),
+        ("A04", 32, 21, 2, 9, 0),
         ("A08", 14, 10, 1, 2, 1),
         ("A09", 5, 3, 2, 0, 0),
-        ("A10", 24, 15, 3, 3, 3),
+        ("A10", 24, 17, 3, 2, 2),
     ],
 )
 def test_full_category_and_omitted_observation(
